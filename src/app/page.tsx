@@ -22,30 +22,14 @@ import {
 } from "@/types/fashion";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import { TagSelector } from "@/components/TagSelector";
-
-const OCCASION_PRESETS = [
-  "Gallery Opening",
-  "Dinner Date",
-  "Office Meeting",
-  "Weekend Brunch",
-  "Cocktail Party"
-];
-
-const WEATHER_PRESETS = [
-  "Cool 16°C",
-  "Sunny 25°C",
-  "Rainy",
-  "Cold 8°C",
-  "Breezy Evening"
-];
-
-const VIBE_PRESETS = [
-  "Minimalist",
-  "Editorial",
-  "Streetwear",
-  "Classic",
-  "Evening Glam"
-];
+import {
+  OCCASION_QUICK_TAGS,
+  OCCASION_GROUPS,
+  WEATHER_QUICK_TAGS,
+  WEATHER_GROUPS,
+  VIBE_QUICK_TAGS,
+  VIBE_GROUPS
+} from "@/lib/stylist-tags";
 
 export default function StyleAIStudioPage() {
   const [personImage, setPersonImage] = useState<string | null>(null);
@@ -286,21 +270,24 @@ export default function StyleAIStudioPage() {
               <div className="space-y-4">
                 <TagSelector
                   label="Occasion"
-                  presetTags={OCCASION_PRESETS}
+                  quickTags={OCCASION_QUICK_TAGS}
+                  tagGroups={OCCASION_GROUPS}
                   selectedTags={occasionTags}
                   onChange={setOccasionTags}
                   placeholder="Add custom occasion..."
                 />
                 <TagSelector
                   label="Weather"
-                  presetTags={WEATHER_PRESETS}
+                  quickTags={WEATHER_QUICK_TAGS}
+                  tagGroups={WEATHER_GROUPS}
                   selectedTags={weatherTags}
                   onChange={setWeatherTags}
                   placeholder="Add custom weather..."
                 />
                 <TagSelector
                   label="Style Vibe"
-                  presetTags={VIBE_PRESETS}
+                  quickTags={VIBE_QUICK_TAGS}
+                  tagGroups={VIBE_GROUPS}
                   selectedTags={styleVibeTags}
                   onChange={setStyleVibeTags}
                   placeholder="Add custom style vibe..."

@@ -1,11 +1,17 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, X } from "lucide-react";
+import { Plus, X, MoreHorizontal, ChevronUp } from "lucide-react";
+
+export interface TagGroup {
+  group: string;
+  tags: string[];
+}
 
 interface TagSelectorProps {
   label: string;
-  presetTags: string[];
+  quickTags: string[];
+  tagGroups: TagGroup[];
   selectedTags: string[];
   onChange: (tags: string[]) => void;
   placeholder?: string;
@@ -13,13 +19,29 @@ interface TagSelectorProps {
 
 export function TagSelector({
   label,
-  presetTags,
+  quickTags,
+  tagGroups,
   selectedTags,
   onChange,
   placeholder = "Add custom tag..."
 }: TagSelectorProps) {
-  const [availableTags, setAvailableTags] = useState<string[]>(presetTags);
+  const [customTags, setCustomTags] = useState<string[]>([]);
   const [customInput, setCustomInput] = useState("");
+  const [expanded, setExpanded] = useState(false);
+
+  const allKnownTags = new Set([
+    ...quickTags,
+    ...tagGroups.flatMap((g) => g.tags)
+  ]);
+
+  // Show quick tags + any selected tags from expanded groups + custom tags
+  const visibleInlineTags = Array.from(
+    new Set([
+      ...quickTags,
+      ...selectedTags.filter((t) => !quickTags.includes(t)),
+      ...customTags
+    ])
+  );
 
   const toggleTag = (tag: string) => {
     if (selectedTags.includes(tag)) {
@@ -33,12 +55,17 @@ export function TagSelector({
     const trimmed = customInput.trim();
     if (!trimmed) return;
 
-    if (!availableTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
-      setAvailableTags((prev) => [...prev, trimmed]);
+    const alreadyKnown = Array.from(allKnownTags).find(
+      (t) => t.toLowerCase() === trimmed.toLowerCase()
+    );
+
+    if (!alreadyKnown && !customTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
+      setCustomTags((prev) => [...prev, trimmed]);
     }
 
-    if (!selectedTags.some((t) => t.toLowerCase() === trimmed.toLowerCase())) {
-      onChange([...selectedTags, trimmed]);
+    const tagToSelect = alreadyKnown ?? trimmed;
+    if (!selectedTags.some((t) => t.toLowerCase() === tagToSelect.toLowerCase())) {
+      onChange([...selectedTags, tagToSelect]);
     }
 
     setCustomInput("");
@@ -51,14 +78,22 @@ export function TagSelector({
     }
   };
 
+  const totalExtraCount = tagGroups.reduce((sum, g) => sum + g.tags.length, 0);
+
   return (
     <div className="space-y-2">
-      <label className="block text-xs font-medium text-neutral-300">{label}</label>
+      <div className="flex items-center justify-between">
+        <label className="block text-xs font-medium text-neutral-300">{label}</label>
+        <span className="text-[10px] text-neutral-500">
+          {selectedTags.length} selected
+        </span>
+      </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {availableTags.map((tag) => {
+      {/* Inline Quick Tags + More (...) Button */}
+      <div className="flex flex-wrap items-center gap-1.5">
+        {visibleInlineTags.map((tag) => {
           const isActive = selectedTags.includes(tag);
-          const isCustom = !presetTags.includes(tag);
+          const isCustom = !allKnownTags.has(tag);
           return (
             <button
               key={tag}
@@ -75,8 +110,61 @@ export function TagSelector({
             </button>
           );
         })}
+
+        <button
+          type="button"
+          onClick={() => setExpanded((prev) => !prev)}
+          title={expanded ? "Hide grouped tags" : `Browse ${totalExtraCount}+ grouped tags`}
+          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+            expanded
+              ? "border border-violet-500/60 bg-violet-500/15 text-violet-200"
+              : "border border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-violet-500 hover:text-white"
+          }`}
+        >
+          {expanded ? (
+            <>
+              <ChevronUp className="h-3.5 w-3.5" />
+              <span>Less</span>
+            </>
+          ) : (
+            <MoreHorizontal className="h-3.5 w-3.5" />
+          )}
+        </button>
       </div>
 
+      {/* Expanded Grouped Tag Drawer */}
+      {expanded && (
+        <div className="max-h-56 space-y-3 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/90 p-3">
+          {tagGroups.map((section) => (
+            <div key={section.group} className="space-y-1.5">
+              <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                {section.group}
+              </p>
+              <div className="flex flex-wrap gap-1.5">
+                {section.tags.map((tag) => {
+                  const isActive = selectedTags.includes(tag);
+                  return (
+                    <button
+                      key={tag}
+                      type="button"
+                      onClick={() => toggleTag(tag)}
+                      className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                        isActive
+                          ? "bg-violet-600 text-white"
+                          : "border border-neutral-800 bg-neutral-900/70 text-neutral-400 hover:border-neutral-700 hover:text-neutral-200"
+                      }`}
+                    >
+                      {tag}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {/* Custom Tag Input */}
       <div className="flex items-center gap-1.5">
         <input
           type="text"
