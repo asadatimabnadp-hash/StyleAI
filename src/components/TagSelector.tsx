@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
-import { Plus, X, MoreHorizontal, ChevronUp } from "lucide-react";
+import { Plus, X, ChevronDown, ChevronUp } from "lucide-react";
 
 export interface TagGroup {
   group: string;
@@ -127,14 +127,17 @@ export function TagSelector({
               <span>Less</span>
             </>
           ) : (
-            <MoreHorizontal className="h-3.5 w-3.5" />
+            <>
+              <span>More</span>
+              <ChevronDown className="h-3.5 w-3.5" />
+            </>
           )}
         </button>
       </div>
 
       {/* Expanded Grouped Tag Drawer */}
       {expanded && (
-        <div className="max-h-56 space-y-3 overflow-y-auto rounded-xl border border-neutral-800 bg-neutral-950/90 p-3">
+        <div className="space-y-3 rounded-xl border border-neutral-800 bg-neutral-950/90 p-3">
           {tagGroups.map((section) => (
             <div key={section.group} className="space-y-1.5">
               <p className="text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
