@@ -378,9 +378,9 @@ export default function StyleAIStudioPage() {
                       key={item.id}
                       type="button"
                       onClick={() => setSelectedGarment(item)}
-                      className={`group relative overflow-hidden rounded-xl border text-left transition ${
+                      className={`group relative overflow-hidden rounded-xl border text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                         isSelected
-                          ? "border-violet-500 ring-2 ring-violet-500/30"
+                          ? "border-violet-500 ring-2 ring-violet-500/40"
                           : "border-neutral-800 hover:border-neutral-700"
                       }`}
                     >

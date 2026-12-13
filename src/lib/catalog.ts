@@ -2,52 +2,52 @@ import { GarmentItem } from "@/types/fashion";
 
 export const CURATED_CATALOG: GarmentItem[] = [
   {
-    id: "garment-camel-coat",
-    name: "Tailored Wool-Blend Trench Coat",
+    id: "garment-rust-bomber",
+    name: "Structured Utility Bomber Jacket",
     brand: "Atelier Nord",
     category: "outerwear",
-    color: "Warm Camel",
-    season: "Autumn / Winter",
-    price: 245,
+    color: "Terracotta Rust",
+    season: "Autumn / Spring",
+    price: 215,
     imageUrl: "https://images.unsplash.com/photo-1591047139829-d91aecb6caea?auto=format&fit=crop&w=800&q=80",
-    tags: ["smart-casual", "rainy", "office", "classic", "layering"],
-    description: "Structured double-breasted wool-blend coat with clean lapels and a relaxed drape."
+    tags: ["smart-casual", "cool", "streetwear", "layering", "weekend"],
+    description: "Clean-cut utility bomber jacket in warm terracotta with matte hardware."
   },
   {
-    id: "garment-silk-blazer",
-    name: "Minimalist Charcoal Blazer",
+    id: "garment-plaid-blazer",
+    name: "Tailored Plaid Heritage Blazer",
     brand: "Vesper Studio",
     category: "outerwear",
-    color: "Charcoal",
+    color: "Slate Blue Plaid",
     season: "All-Season",
-    price: 190,
+    price: 240,
     imageUrl: "https://images.unsplash.com/photo-1594938298603-c8148c4dae35?auto=format&fit=crop&w=800&q=80",
-    tags: ["formal", "dinner", "office", "minimalist", "evening"],
-    description: "Sharp single-breasted blazer tailored for effortless evening and business transitions."
+    tags: ["formal", "dinner", "office", "editorial", "evening"],
+    description: "Sharp double-button blazer in subtle slate-blue windowpane plaid for gallery and evening events."
   },
   {
-    id: "garment-linen-shirt",
-    name: "Crisp Organic Linen Shirt",
+    id: "garment-indigo-shirt",
+    name: "Artisan Patterned Indigo Shirt",
     brand: "Sora Essentials",
     category: "tops",
-    color: "Ivory White",
+    color: "Deep Indigo",
     season: "Spring / Summer",
-    price: 85,
+    price: 95,
     imageUrl: "https://images.unsplash.com/photo-1596755094514-f87e34085b2c?auto=format&fit=crop&w=800&q=80",
-    tags: ["casual", "warm", "breathable", "minimalist", "daytime"],
-    description: "Breathable heavyweight European linen shirt with mother-of-pearl buttons."
+    tags: ["casual", "warm", "daytime", "smart-casual", "breathable"],
+    description: "Relaxed-fit woven cotton button-down with tonal geometric indigo patterning."
   },
   {
-    id: "garment-knit-sweater",
-    name: "Merino Ribbed Crewneck",
+    id: "garment-cream-tee",
+    name: "Heavyweight Editorial Graphic Tee",
     brand: "Knit & Co",
     category: "tops",
-    color: "Forest Olive",
-    season: "Autumn / Winter",
-    price: 120,
+    color: "Cream White",
+    season: "All-Season",
+    price: 68,
     imageUrl: "https://images.unsplash.com/photo-1576566588028-4147f3842f27?auto=format&fit=crop&w=800&q=80",
-    tags: ["cozy", "cold", "smart-casual", "weekend", "layering"],
-    description: "Fine-gauge merino wool sweater with subtle ribbing and a modern boxy silhouette."
+    tags: ["casual", "weekend", "minimalist", "layering", "daytime"],
+    description: "Boxy organic cotton tee in warm cream, ideal for layering under structured outerwear."
   },
   {
     id: "garment-leather-jacket",
@@ -62,15 +62,15 @@ export const CURATED_CATALOG: GarmentItem[] = [
     description: "Supple pebbled leather jacket with brushed silver hardware and asymmetrical zip."
   },
   {
-    id: "garment-midi-dress",
-    name: "Satin Slip Midi Dress",
+    id: "garment-crimson-gown",
+    name: "Draped Crimson Evening Gown",
     brand: "Lumiere",
     category: "dresses",
-    color: "Champagne",
+    color: "Crimson Red",
     season: "All-Season",
-    price: 165,
+    price: 280,
     imageUrl: "https://images.unsplash.com/photo-1595777457583-95e059d581b8?auto=format&fit=crop&w=800&q=80",
-    tags: ["formal", "dinner", "date", "evening", "elegant"],
-    description: "Bias-cut satin midi dress with delicate straps and fluid movement."
+    tags: ["formal", "dinner", "gala", "evening", "elegant"],
+    description: "Floor-sweeping evening dress in rich crimson with a sculpted bodice and fluid drape."
   }
 ];
