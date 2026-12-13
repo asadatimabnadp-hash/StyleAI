@@ -21,6 +21,31 @@ import {
   TryOnResponse
 } from "@/types/fashion";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
+import { TagSelector } from "@/components/TagSelector";
+
+const OCCASION_PRESETS = [
+  "Gallery Opening",
+  "Dinner Date",
+  "Office Meeting",
+  "Weekend Brunch",
+  "Cocktail Party"
+];
+
+const WEATHER_PRESETS = [
+  "Cool 16°C",
+  "Sunny 25°C",
+  "Rainy",
+  "Cold 8°C",
+  "Breezy Evening"
+];
+
+const VIBE_PRESETS = [
+  "Minimalist",
+  "Editorial",
+  "Streetwear",
+  "Classic",
+  "Evening Glam"
+];
 
 export default function StyleAIStudioPage() {
   const [personImage, setPersonImage] = useState<string | null>(null);
@@ -30,9 +55,13 @@ export default function StyleAIStudioPage() {
   const [selectedGarment, setSelectedGarment] = useState<GarmentItem>(CURATED_CATALOG[0]);
   const [activeCategory, setActiveCategory] = useState<"all" | GarmentCategory>("all");
 
-  const [occasion, setOccasion] = useState("Smart casual gallery opening");
-  const [weather, setWeather] = useState("Cool 16°C, light breeze");
-  const [styleVibe, setStyleVibe] = useState("Minimalist editorial");
+  const [occasionTags, setOccasionTags] = useState<string[]>(["Gallery Opening"]);
+  const [weatherTags, setWeatherTags] = useState<string[]>(["Cool 16°C", "Breezy Evening"]);
+  const [styleVibeTags, setStyleVibeTags] = useState<string[]>(["Minimalist", "Editorial"]);
+
+  const occasion = occasionTags.join(", ") || "Smart Casual";
+  const weather = weatherTags.join(", ") || "Mild 18°C";
+  const styleVibe = styleVibeTags.join(", ") || "Minimalist";
 
   const [stylistLoading, setStylistLoading] = useState(false);
   const [recommendation, setRecommendation] = useState<StylistRecommendation | null>(null);
@@ -254,34 +283,28 @@ export default function StyleAIStudioPage() {
                 </h2>
               </div>
 
-              <div className="space-y-3">
-                <div>
-                  <label className="mb-1 block text-xs text-neutral-400">Occasion</label>
-                  <input
-                    type="text"
-                    value={occasion}
-                    onChange={(e) => setOccasion(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-neutral-400">Weather</label>
-                  <input
-                    type="text"
-                    value={weather}
-                    onChange={(e) => setWeather(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-500"
-                  />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-neutral-400">Style Vibe</label>
-                  <input
-                    type="text"
-                    value={styleVibe}
-                    onChange={(e) => setStyleVibe(e.target.value)}
-                    className="w-full rounded-lg border border-neutral-800 bg-neutral-950 px-3 py-2 text-sm text-white outline-none focus:border-violet-500"
-                  />
-                </div>
+              <div className="space-y-4">
+                <TagSelector
+                  label="Occasion"
+                  presetTags={OCCASION_PRESETS}
+                  selectedTags={occasionTags}
+                  onChange={setOccasionTags}
+                  placeholder="Add custom occasion..."
+                />
+                <TagSelector
+                  label="Weather"
+                  presetTags={WEATHER_PRESETS}
+                  selectedTags={weatherTags}
+                  onChange={setWeatherTags}
+                  placeholder="Add custom weather..."
+                />
+                <TagSelector
+                  label="Style Vibe"
+                  presetTags={VIBE_PRESETS}
+                  selectedTags={styleVibeTags}
+                  onChange={setStyleVibeTags}
+                  placeholder="Add custom style vibe..."
+                />
 
                 <button
                   type="button"
