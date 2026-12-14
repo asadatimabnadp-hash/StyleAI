@@ -18,7 +18,9 @@ import {
   Check,
   Eye,
   RefreshCw,
-  X
+  X,
+  ArrowRight,
+  Compass
 } from "lucide-react";
 import { CURATED_CATALOG } from "@/lib/catalog";
 import { SAMPLE_MODELS } from "@/lib/sample-models";
@@ -52,6 +54,23 @@ interface ClientCachedRender {
   resultImageUrl: string;
   jobId: string;
   expiresAt: number;
+}
+
+type CopilotActionDescriptor =
+  | { kind: "select_model"; model: SampleModel }
+  | { kind: "confirm_consent" }
+  | { kind: "ask_stylist" }
+  | { kind: "run_tryon" }
+  | { kind: "chain_piece"; garment: GarmentItem }
+  | { kind: "select_garment"; garment: GarmentItem };
+
+interface CopilotSuggestion {
+  stageLabel: string;
+  message: string;
+  actionLabel?: string;
+  action?: CopilotActionDescriptor;
+  secondaryLabel?: string;
+  secondaryAction?: CopilotActionDescriptor;
 }
 
 let cachedClosetRaw: string | null = null;
@@ -188,6 +207,12 @@ function saveClientTryOnCache(
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function handleCardMouseMove(e: React.MouseEvent<HTMLElement>) {
+  const rect = e.currentTarget.getBoundingClientRect();
+  e.currentTarget.style.setProperty("--mouse-x", `${e.clientX - rect.left}px`);
+  e.currentTarget.style.setProperty("--mouse-y", `${e.clientY - rect.top}px`);
 }
 
 export default function StyleAIStudioPage() {
@@ -454,12 +479,16 @@ export default function StyleAIStudioPage() {
     }
   };
 
-  const handleChainAsBasePhoto = () => {
+  const handleChainWithSuggestedPiece = (nextGarment?: GarmentItem) => {
     if (!tryOnResult?.resultImageUrl) return;
     setPersonImage(tryOnResult.resultImageUrl);
     setSelectedSampleId(null);
     setChainedFromRender(true);
+    if (nextGarment) {
+      setSelectedGarment(nextGarment);
+    }
     setActiveRender(null);
+    studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
   const handleManualSaveToggle = () => {
@@ -498,6 +527,129 @@ export default function StyleAIStudioPage() {
     writeLookbookStorage(lookbook.filter((item) => item.id !== id));
   };
 
+  const executeCopilotAction = (descriptor: CopilotActionDescriptor) => {
+    switch (descriptor.kind) {
+      case "select_model":
+        handleSelectSampleModel(descriptor.model);
+        break;
+      case "confirm_consent":
+        setConsentConfirmed(true);
+        break;
+      case "ask_stylist":
+        void handleAskStylist();
+        break;
+      case "run_tryon":
+        void handleRunTryOn();
+        break;
+      case "chain_piece":
+        handleChainWithSuggestedPiece(descriptor.garment);
+        break;
+      case "select_garment":
+        handleSelectGarment(descriptor.garment);
+        break;
+    }
+  };
+
+  // Predictive Next-Best-Action AI Copilot State Machine
+  const isCurrentPairCached = Boolean(cachedForCurrentPair);
+
+  const buildCopilotSuggestion = (): CopilotSuggestion => {
+    if (tryOnLoading) {
+      return {
+        stageLabel: "Tailoring Active",
+        message: `Clothsy AI is mapping fabric drape, lighting, and shoulder alignment for ${selectedGarment.name}...`
+      };
+    }
+
+    if (!personImage) {
+      return {
+        stageLabel: "Step 1 · Choose Model",
+        message: `Start instantly with a consented editorial model to preview "${selectedGarment.name}", or upload your own photo.`,
+        actionLabel: "Start with Maya",
+        action: { kind: "select_model", model: SAMPLE_MODELS[0] },
+        secondaryLabel: "Try Liam",
+        secondaryAction: { kind: "select_model", model: SAMPLE_MODELS[1] }
+      };
+    }
+
+    if (!consentConfirmed) {
+      return {
+        stageLabel: "Consent Required",
+        message:
+          "Confirm Responsible AI Consent for your uploaded photo so we can safely enable virtual try-on.",
+        actionLabel: "Confirm Consent",
+        action: { kind: "confirm_consent" }
+      };
+    }
+
+    if (tryOnResult) {
+      // Predict next fashion move based on what the user just tried on!
+      if (selectedGarment.category === "tops" && !chainedFromRender) {
+        const layerPiece =
+          garments.find(
+            (g) =>
+              g.category === "outerwear" &&
+              (recommendation?.selectedGarmentIds.includes(g.id) ?? false)
+          ) ??
+          garments.find((g) => g.category === "outerwear") ??
+          CURATED_CATALOG[0];
+
+        return {
+          stageLabel: "Smart Layering Tip",
+          message: `Great base fit! Since the weather is "${weatherTags[0] ?? "Cool"}", layer "${layerPiece.name}" right over this rendered look.`,
+          actionLabel: `Layer ${layerPiece.name.split(" ").slice(-2).join(" ")}`,
+          action: { kind: "chain_piece", garment: layerPiece }
+        };
+      }
+
+      const altRecommended = garments.find(
+        (g) => g.id !== selectedGarment.id && recommendation?.selectedGarmentIds.includes(g.id)
+      );
+      const fallbackAlt =
+        altRecommended ??
+        garments.find(
+          (g) => g.id !== selectedGarment.id && g.category === selectedGarment.category
+        ) ??
+        garments.find((g) => g.id !== selectedGarment.id);
+
+      if (fallbackAlt) {
+        return {
+          stageLabel: "Next Style Move",
+          message: altRecommended
+            ? `Your AI Stylist also shortlisted "${fallbackAlt.name}" for ${occasion}. Compare how it drapes next!`
+            : `Look auto-saved! Want to compare this silhouette against "${fallbackAlt.name}"?`,
+          actionLabel: `Switch to ${fallbackAlt.name.split(" ").slice(-2).join(" ")}`,
+          action: { kind: "select_garment", garment: fallbackAlt }
+        };
+      }
+    }
+
+    if (!recommendation && !stylistLoading) {
+      return {
+        stageLabel: "AI Stylist Suggestion",
+        message: `Pair ready! Want Gemini AI Stylist to score your catalog for "${occasion}" (${weather}) before rendering, or jump straight into try-on?`,
+        actionLabel: "Ask AI Stylist",
+        action: { kind: "ask_stylist" },
+        secondaryLabel: isCurrentPairCached ? "Instant Preview (Cached)" : "Run Try-On Now",
+        secondaryAction: { kind: "run_tryon" }
+      };
+    }
+
+    return {
+      stageLabel: isCurrentPairCached ? "Instant Cache Ready" : "Ready to Render",
+      message: isCurrentPairCached
+        ? `This exact pairing (${selectedModelMeta?.name ?? "Model"} + ${selectedGarment.name}) is cached — open the comparison slider instantly with 0 credits!`
+        : `Pairing locked: ${selectedModelMeta?.name ?? (chainedFromRender ? "Layered Look" : "Your Photo")} + ${selectedGarment.name}. Ready for Clothsy AI live try-on.`,
+      actionLabel: isCurrentPairCached ? "Open Cached Render" : "Run Virtual Try-On",
+      action: { kind: "run_tryon" }
+    };
+  };
+
+  const copilot = buildCopilotSuggestion();
+
+  // Compute progress step (1 to 4) for visual journey indicator
+  const journeyStep = tryOnResult ? 4 : personImage && consentConfirmed ? (recommendation ? 3 : 2) : 1;
+
   const filteredGarments =
     activeCategory === "all"
       ? garments
@@ -505,8 +657,15 @@ export default function StyleAIStudioPage() {
       ? customCloset
       : garments.filter((g) => g.category === activeCategory);
 
+  const isReadyToPulseCta = Boolean(personImage && consentConfirmed && !tryOnResult && !tryOnLoading);
+
   return (
-    <div className="min-h-screen bg-neutral-950 text-neutral-100">
+    <div className="relative min-h-screen overflow-x-clip bg-neutral-950 text-neutral-100">
+      {/* Ambient Living Background Mesh */}
+      <div className="pointer-events-none fixed inset-x-0 top-0 -z-10 overflow-hidden">
+        <div className="mx-auto h-[420px] w-[760px] -translate-y-1/2 rounded-full bg-gradient-to-tr from-violet-600/20 via-fuchsia-600/15 to-indigo-500/10 blur-[120px] animate-ambient-drift" />
+      </div>
+
       {/* Hidden inputs for inline pairing card quick-uploads */}
       <input
         ref={inlinePersonInputRef}
@@ -524,23 +683,62 @@ export default function StyleAIStudioPage() {
       />
 
       {/* Top Navigation */}
-      <header className="sticky top-0 z-30 border-b border-neutral-800/80 bg-neutral-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-neutral-800/80 bg-neutral-950/80 backdrop-blur-xl">
+        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-lg shadow-violet-500/20">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-lg shadow-violet-500/25 transition-transform duration-300 hover:scale-105">
               <Sparkles className="h-5 w-5" />
             </div>
             <div>
-              <h1 className="text-lg font-semibold tracking-tight text-white">
-                StyleAI Studio
-              </h1>
+              <div className="flex items-center gap-2">
+                <h1 className="text-lg font-semibold tracking-tight text-white">
+                  StyleAI Studio
+                </h1>
+                <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-300">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                  Live AI Agents
+                </span>
+              </div>
               <p className="text-xs text-neutral-400">
                 Agentic AI Stylist &amp; Clothsy Virtual Try-On
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          {/* Interactive 4-Step Progress Pill + Counters */}
+          <div className="flex items-center gap-3">
+            <div className="hidden md:flex items-center gap-1.5 rounded-full border border-neutral-800/90 bg-neutral-900/75 px-3 py-1.5 text-[11px]">
+              {[
+                { step: 1, label: "Model" },
+                { step: 2, label: "Stylist" },
+                { step: 3, label: "Garment" },
+                { step: 4, label: "Try-On" }
+              ].map((s, idx) => {
+                const active = journeyStep >= s.step;
+                return (
+                  <React.Fragment key={s.step}>
+                    <span
+                      className={`inline-flex items-center gap-1 font-medium transition-colors ${
+                        active ? "text-violet-300" : "text-neutral-500"
+                      }`}
+                    >
+                      <span
+                        className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] transition-all ${
+                          active
+                            ? "bg-violet-600 text-white shadow-sm shadow-violet-500/50"
+                            : "bg-neutral-800 text-neutral-500"
+                        }`}
+                      >
+                        {journeyStep > s.step ? "✓" : s.step}
+                      </span>
+                      {s.label}
+                    </span>
+                    {idx < 3 && <span className="text-neutral-700">/</span>}
+                  </React.Fragment>
+                );
+              })}
+            </div>
+
             {customCloset.length > 0 && (
               <span className="hidden sm:inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-900 px-3 py-1 text-xs text-neutral-300">
                 <Shirt className="h-3.5 w-3.5 text-fuchsia-400" />
@@ -548,9 +746,9 @@ export default function StyleAIStudioPage() {
               </span>
             )}
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
                 justAutoSaved
-                  ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/20"
+                  ? "scale-105 border-emerald-500/60 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/25"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300"
               }`}
             >
@@ -561,9 +759,59 @@ export default function StyleAIStudioPage() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+      <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
+        {/* Predictive Next-Best-Action AI Copilot Banner */}
+        <div
+          onMouseMove={handleCardMouseMove}
+          className="spotlight-card mb-6 flex flex-col justify-between gap-3 overflow-hidden rounded-2xl border border-violet-500/30 bg-gradient-to-r from-violet-950/35 via-neutral-900/85 to-fuchsia-950/25 px-4 py-3.5 shadow-lg shadow-violet-950/15 sm:flex-row sm:items-center"
+        >
+          <div className="flex items-start gap-3 sm:items-center">
+            <div className="relative mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-violet-400/30 bg-violet-500/15 text-violet-300 sm:mt-0">
+              <Compass className="h-4 w-4" />
+              <span className="absolute -top-1 -right-1 flex h-2.5 w-2.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-fuchsia-400 opacity-75" />
+                <span className="relative inline-flex h-2.5 w-2.5 rounded-full bg-fuchsia-400" />
+              </span>
+            </div>
+            <div className="space-y-0.5">
+              <div className="flex items-center gap-2">
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-violet-300">
+                  AI Style Copilot &middot; {copilot.stageLabel}
+                </span>
+              </div>
+              <p className="text-xs text-neutral-200 leading-relaxed">{copilot.message}</p>
+            </div>
+          </div>
+
+          {(copilot.actionLabel || copilot.secondaryLabel) && (
+            <div className="flex shrink-0 flex-wrap items-center gap-2">
+              {copilot.secondaryLabel && copilot.secondaryAction && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    copilot.secondaryAction && executeCopilotAction(copilot.secondaryAction)
+                  }
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-700 bg-neutral-900/90 px-3 py-1.5 text-xs font-medium text-neutral-200 transition hover:-translate-y-0.5 hover:border-violet-400 hover:text-white"
+                >
+                  {copilot.secondaryLabel}
+                </button>
+              )}
+              {copilot.actionLabel && copilot.action && (
+                <button
+                  type="button"
+                  onClick={() => copilot.action && executeCopilotAction(copilot.action)}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-3.5 py-1.5 text-xs font-semibold text-white shadow-md shadow-violet-600/25 transition hover:-translate-y-0.5 hover:opacity-95"
+                >
+                  <span>{copilot.actionLabel}</span>
+                  <ArrowRight className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
         {errorMessage && (
-          <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200">
+          <div className="mb-6 flex items-center gap-2.5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-200 animate-fade-slide-up">
             <AlertCircle className="h-4 w-4 shrink-0 text-red-400" />
             <span>{errorMessage}</span>
           </div>
@@ -573,7 +821,10 @@ export default function StyleAIStudioPage() {
           {/* Left Column: Model/Photo + AI Stylist Agent + Compact Saved Lookbook */}
           <div className="space-y-6 lg:col-span-4">
             {/* Step 1: Person Upload, 1-Click Sample Models & Consent */}
-            <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5">
+            <section
+              onMouseMove={handleCardMouseMove}
+              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+            >
               <div className="mb-4 flex items-center justify-between">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
                   1. Model or Your Photo
@@ -599,10 +850,10 @@ export default function StyleAIStudioPage() {
                         key={model.id}
                         type="button"
                         onClick={() => handleSelectSampleModel(model)}
-                        className={`group overflow-hidden rounded-xl border text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                        className={`group overflow-hidden rounded-xl border text-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                           isActive
-                            ? "border-violet-500 bg-violet-500/15 ring-2 ring-violet-500/40"
-                            : "border-neutral-800 bg-neutral-950/70 hover:border-neutral-700"
+                            ? "-translate-y-0.5 border-violet-500 bg-violet-500/15 shadow-md shadow-violet-500/20 ring-2 ring-violet-500/40"
+                            : "border-neutral-800 bg-neutral-950/70 hover:-translate-y-0.5 hover:border-neutral-700"
                         }`}
                       >
                         <div className="aspect-[3/4] w-full overflow-hidden bg-neutral-950">
@@ -623,8 +874,8 @@ export default function StyleAIStudioPage() {
                 </div>
               </div>
 
-              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-neutral-700 bg-neutral-950/60 p-4 text-center transition hover:border-violet-500/60">
-                <Upload className="mb-1.5 h-5 w-5 text-violet-400" />
+              <label className="flex cursor-pointer flex-col items-center justify-center rounded-xl border border-dashed border-neutral-700 bg-neutral-950/60 p-4 text-center transition duration-200 hover:border-violet-500/60 hover:bg-neutral-950">
+                <Upload className="mb-1.5 h-5 w-5 text-violet-400 transition-transform duration-200 group-hover:-translate-y-0.5" />
                 <span className="text-xs font-medium text-neutral-200">
                   {personImage && !selectedSampleId
                     ? "Change uploaded photo"
@@ -642,7 +893,7 @@ export default function StyleAIStudioPage() {
               </label>
 
               {chainedFromRender && (
-                <div className="mt-3 flex items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-3 py-2 text-[11px] text-fuchsia-200">
+                <div className="mt-3 flex items-center gap-2 rounded-xl border border-fuchsia-500/30 bg-fuchsia-500/10 px-3 py-2 text-[11px] text-fuchsia-200 animate-fade-slide-up">
                   <Layers className="h-3.5 w-3.5 shrink-0 text-fuchsia-400" />
                   <span>
                     Multi-piece layering active: using your previous try-on render as the base photo.
@@ -651,7 +902,7 @@ export default function StyleAIStudioPage() {
               )}
 
               {/* Responsible AI Consent Gate */}
-              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 text-xs text-neutral-300">
+              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 text-xs text-neutral-300 transition hover:border-neutral-700">
                 <input
                   type="checkbox"
                   checked={consentConfirmed}
@@ -669,7 +920,10 @@ export default function StyleAIStudioPage() {
             </section>
 
             {/* Step 2: Agentic AI Stylist */}
-            <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5">
+            <section
+              onMouseMove={handleCardMouseMove}
+              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+            >
               <div className="mb-4 flex items-center gap-2">
                 <Sparkles className="h-4 w-4 text-violet-400" />
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
@@ -707,7 +961,7 @@ export default function StyleAIStudioPage() {
                   type="button"
                   onClick={handleAskStylist}
                   disabled={stylistLoading}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-sm font-semibold text-neutral-950 transition hover:bg-white disabled:opacity-60"
+                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-sm font-semibold text-neutral-950 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-md disabled:opacity-60"
                 >
                   {stylistLoading ? (
                     <>
@@ -724,7 +978,7 @@ export default function StyleAIStudioPage() {
               </div>
 
               {recommendation && (
-                <div className="mt-4 space-y-2.5 rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-xs">
+                <div className="mt-4 space-y-2.5 rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-xs animate-fade-slide-up">
                   <div className="flex items-center justify-between gap-2">
                     <span className="font-semibold text-violet-200">
                       {recommendation.headline}
@@ -771,7 +1025,10 @@ export default function StyleAIStudioPage() {
 
             {/* Compact Saved Lookbook in Left Column (under AI Stylist Agent) */}
             {lookbook.length > 0 && (
-              <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
+              <section
+                onMouseMove={handleCardMouseMove}
+                className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 animate-fade-slide-up"
+              >
                 <div className="mb-3 flex items-center justify-between">
                   <div className="flex items-center gap-1.5">
                     <Bookmark className="h-3.5 w-3.5 text-violet-400" />
@@ -779,7 +1036,7 @@ export default function StyleAIStudioPage() {
                       Saved Lookbook ({lookbook.length})
                     </h2>
                   </div>
-                  <span className="text-[11px] text-neutral-500">Auto-saved · click to open</span>
+                  <span className="text-[11px] text-neutral-500">Auto-saved &middot; click to view</span>
                 </div>
 
                 <div className="grid grid-cols-3 gap-2">
@@ -799,10 +1056,10 @@ export default function StyleAIStudioPage() {
                           }
                         }}
                         title={`${entry.garment.name} (${entry.createdAt})`}
-                        className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-neutral-950 transition ${
+                        className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-neutral-950 transition-all duration-200 ${
                           isCurrentlyViewing
-                            ? "border-violet-500 ring-2 ring-violet-500/40"
-                            : "border-neutral-800 hover:border-violet-500/60"
+                            ? "-translate-y-0.5 border-violet-500 ring-2 ring-violet-500/40"
+                            : "border-neutral-800 hover:-translate-y-0.5 hover:border-violet-500/60"
                         }`}
                       >
                         <div className="relative aspect-[3/4] w-full overflow-hidden">
@@ -840,7 +1097,10 @@ export default function StyleAIStudioPage() {
           {/* Center/Right: Garment Catalog + Try-On Canvas */}
           <div className="space-y-6 lg:col-span-8">
             {/* Garment Selector */}
-            <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5">
+            <section
+              onMouseMove={handleCardMouseMove}
+              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+            >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
                   <Shirt className="h-4 w-4 text-violet-400" />
@@ -855,17 +1115,17 @@ export default function StyleAIStudioPage() {
                       key={cat}
                       type="button"
                       onClick={() => setActiveCategory(cat)}
-                      className={`rounded-full px-3 py-1 text-xs font-medium capitalize transition ${
+                      className={`rounded-full px-3 py-1 text-xs font-medium capitalize transition-all duration-200 ${
                         activeCategory === cat
-                          ? "bg-violet-600 text-white"
-                          : "bg-neutral-800 text-neutral-400 hover:text-white"
+                          ? "bg-violet-600 text-white shadow-sm shadow-violet-500/30"
+                          : "bg-neutral-800 text-neutral-400 hover:bg-neutral-700/80 hover:text-white"
                       }`}
                     >
                       {cat === "closet" ? `My Closet (${customCloset.length})` : cat}
                     </button>
                   ))}
 
-                  <label className="cursor-pointer rounded-full border border-neutral-700 bg-neutral-950 px-3 py-1 text-xs font-medium text-neutral-200 hover:border-violet-500">
+                  <label className="cursor-pointer rounded-full border border-neutral-700 bg-neutral-950 px-3 py-1 text-xs font-medium text-neutral-200 transition hover:border-violet-500 hover:text-white">
                     + Add to Closet
                     <input
                       type="file"
@@ -907,10 +1167,10 @@ export default function StyleAIStudioPage() {
                             handleSelectGarment(item);
                           }
                         }}
-                        className={`group relative cursor-pointer overflow-hidden rounded-xl border text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                        className={`group relative cursor-pointer overflow-hidden rounded-xl border text-left transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                           isSelected
-                            ? "border-violet-500 ring-2 ring-violet-500/40"
-                            : "border-neutral-800 hover:border-neutral-700"
+                            ? "-translate-y-0.5 border-violet-500 shadow-lg shadow-violet-500/15 ring-2 ring-violet-500/40"
+                            : "border-neutral-800 hover:-translate-y-0.5 hover:border-neutral-700 hover:shadow-md"
                         }`}
                       >
                         <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-950">
@@ -921,12 +1181,13 @@ export default function StyleAIStudioPage() {
                           />
                         </div>
                         {isRecommended && (
-                          <span className="absolute top-2 left-2 rounded-full bg-violet-600 px-2 py-0.5 text-[10px] font-semibold text-white">
+                          <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
+                            <Sparkles className="h-2.5 w-2.5" />
                             AI Pick
                           </span>
                         )}
                         {isPairCached && !isCustom && (
-                          <span className="absolute top-2 right-2 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-neutral-950">
+                          <span className="absolute top-2 right-2 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold text-neutral-950 shadow-sm">
                             Ready
                           </span>
                         )}
@@ -956,7 +1217,8 @@ export default function StyleAIStudioPage() {
             {/* Virtual Try-On Stage */}
             <section
               ref={studioSectionRef}
-              className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5"
+              onMouseMove={handleCardMouseMove}
+              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -982,9 +1244,9 @@ export default function StyleAIStudioPage() {
                   {tryOnResult && tryOnResult.mode === "live" && (
                     <button
                       type="button"
-                      onClick={handleChainAsBasePhoto}
+                      onClick={() => handleChainWithSuggestedPiece()}
                       title="Use this rendered outfit as the base photo to layer another garment"
-                      className="inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-500/40 bg-fuchsia-500/10 px-3.5 py-2 text-xs font-medium text-fuchsia-200 hover:border-fuchsia-400"
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-fuchsia-500/40 bg-fuchsia-500/10 px-3.5 py-2 text-xs font-medium text-fuchsia-200 transition hover:-translate-y-0.5 hover:border-fuchsia-400"
                     >
                       <Layers className="h-3.5 w-3.5 text-fuchsia-400" />
                       Layer Next Piece
@@ -1026,7 +1288,9 @@ export default function StyleAIStudioPage() {
                     type="button"
                     onClick={handleRunTryOn}
                     disabled={tryOnLoading}
-                    className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 transition hover:opacity-95 disabled:opacity-60"
+                    className={`inline-flex items-center gap-2 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-violet-600/25 transition duration-200 hover:-translate-y-0.5 hover:opacity-95 disabled:opacity-60 ${
+                      isReadyToPulseCta ? "animate-cta-breath" : ""
+                    }`}
                   >
                     {tryOnLoading ? (
                       <>
@@ -1068,8 +1332,8 @@ export default function StyleAIStudioPage() {
                   <div className="mx-auto max-w-2xl">
                     {/* Always-visible 2-Slot Pairing Canvas: [Model Slot] + [Garment Slot] */}
                     <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[1fr_auto_1fr]">
-                      {/* Left Slot: Model / Person (Empty interactive slot OR populated clickable card) */}
-                      <div className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/70 shadow-lg transition hover:border-violet-500/60">
+                      {/* Left Slot: Model / Person */}
+                      <div className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/70 shadow-lg transition-all duration-300 hover:border-violet-500/60">
                         {personImage ? (
                           <div
                             role="button"
@@ -1085,12 +1349,12 @@ export default function StyleAIStudioPage() {
                                 );
                               }
                             }}
-                            className="group relative aspect-[3/4] w-full cursor-pointer overflow-hidden bg-neutral-950"
+                            className="group relative aspect-[3/4] w-full cursor-pointer overflow-hidden bg-neutral-950 animate-fade-slide-up"
                           >
                             <img
                               src={personImage}
                               alt="Selected person"
-                              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+                              className="h-full w-full object-cover object-top transition duration-500 group-hover:scale-[1.04]"
                             />
                             <span className="absolute top-3 left-3 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-neutral-100 backdrop-blur-sm">
                               {selectedModelMeta
@@ -1116,13 +1380,13 @@ export default function StyleAIStudioPage() {
                               </p>
                             </div>
 
-                            <div className="grid grid-cols-2 gap-2 my-2">
+                            <div className="my-2 grid grid-cols-2 gap-2">
                               {SAMPLE_MODELS.map((model) => (
                                 <button
                                   key={model.id}
                                   type="button"
                                   onClick={() => handleSelectSampleModel(model)}
-                                  className="group flex items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900/90 p-1.5 text-left transition hover:border-violet-500"
+                                  className="group flex items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900/90 p-1.5 text-left transition duration-200 hover:-translate-y-0.5 hover:border-violet-500"
                                 >
                                   <img
                                     src={model.imageUrl}
@@ -1148,16 +1412,26 @@ export default function StyleAIStudioPage() {
                         )}
                       </div>
 
-                      {/* Center Plus Connector */}
+                      {/* Center Animated Plus Connector */}
                       <div className="flex items-center justify-center">
-                        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-violet-500/40 bg-gradient-to-br from-violet-600/30 to-fuchsia-600/30 text-violet-200 shadow-lg shadow-violet-500/20">
+                        <div
+                          className={`relative flex h-11 w-11 items-center justify-center rounded-full border transition-all duration-300 ${
+                            personImage
+                              ? "border-violet-400/70 bg-gradient-to-br from-violet-600/40 to-fuchsia-600/40 text-white shadow-lg shadow-violet-500/30 animate-soft-float"
+                              : "border-violet-500/30 bg-neutral-900 text-violet-300"
+                          }`}
+                        >
+                          {personImage && (
+                            <span className="pointer-events-none absolute inset-0 rounded-full border border-fuchsia-400/40 animate-ping opacity-30" />
+                          )}
                           <Plus className="h-5 w-5" />
                         </div>
                       </div>
 
-                      {/* Right Slot: Always shows Selected Garment (clickable to quick-swap garment) */}
-                      <div className="relative overflow-hidden rounded-2xl border border-violet-500/40 bg-neutral-900/70 shadow-lg transition hover:border-violet-400">
+                      {/* Right Slot: Always shows Selected Garment */}
+                      <div className="relative overflow-hidden rounded-2xl border border-violet-500/40 bg-neutral-900/70 shadow-lg transition-all duration-300 hover:border-violet-400">
                         <div
+                          key={selectedGarment.id}
                           role="button"
                           tabIndex={0}
                           onClick={() =>
@@ -1173,12 +1447,12 @@ export default function StyleAIStudioPage() {
                               );
                             }
                           }}
-                          className="group relative aspect-[3/4] w-full cursor-pointer overflow-hidden bg-neutral-950"
+                          className="group relative aspect-[3/4] w-full cursor-pointer overflow-hidden bg-neutral-950 animate-fade-slide-up"
                         >
                           <img
                             src={selectedGarment.imageUrl}
                             alt={selectedGarment.name}
-                            className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
+                            className="h-full w-full object-cover object-center transition duration-500 group-hover:scale-[1.04]"
                           />
                           <span className="absolute top-3 left-3 rounded-full bg-violet-600/90 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
                             Garment
@@ -1201,7 +1475,7 @@ export default function StyleAIStudioPage() {
 
                     {/* Inline Quick-Swap Popover Tray when clicking either pairing card */}
                     {openInlinePicker === "model" && (
-                      <div className="mt-4 rounded-2xl border border-violet-500/30 bg-neutral-900/95 p-3.5 shadow-xl">
+                      <div className="mt-4 rounded-2xl border border-violet-500/30 bg-neutral-900/95 p-3.5 shadow-xl animate-fade-slide-up">
                         <div className="mb-2.5 flex items-center justify-between">
                           <span className="text-xs font-semibold text-neutral-200">
                             Switch Model or Upload Photo
@@ -1249,7 +1523,7 @@ export default function StyleAIStudioPage() {
                     )}
 
                     {openInlinePicker === "garment" && (
-                      <div className="mt-4 rounded-2xl border border-violet-500/30 bg-neutral-900/95 p-3.5 shadow-xl">
+                      <div className="mt-4 rounded-2xl border border-violet-500/30 bg-neutral-900/95 p-3.5 shadow-xl animate-fade-slide-up">
                         <div className="mb-2.5 flex items-center justify-between">
                           <span className="text-xs font-semibold text-neutral-200">
                             Switch Garment or Add to Closet
@@ -1303,10 +1577,13 @@ export default function StyleAIStudioPage() {
                     </p>
                   </div>
 
-                  {/* Active Rendering Scrim over Pairing Preview */}
+                  {/* Active Rendering Scrim over Pairing Preview with AI Laser Scan Beam */}
                   {tryOnLoading && (
-                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-neutral-950/70 backdrop-blur-sm">
-                      <div className="flex items-center gap-2.5 rounded-2xl border border-violet-500/40 bg-neutral-900/95 px-5 py-3.5 text-xs font-medium text-violet-100 shadow-2xl">
+                    <div className="absolute inset-0 z-20 flex flex-col items-center justify-center overflow-hidden bg-neutral-950/75 backdrop-blur-sm">
+                      <div className="pointer-events-none absolute right-0 left-0 h-16 -translate-y-1/2 bg-gradient-to-b from-transparent via-violet-500/25 to-transparent animate-laser-scan">
+                        <div className="mx-auto mt-8 h-[2px] w-full bg-gradient-to-r from-transparent via-fuchsia-400 to-transparent shadow-[0_0_16px_rgba(217,70,239,0.95)]" />
+                      </div>
+                      <div className="relative flex items-center gap-2.5 rounded-2xl border border-violet-500/40 bg-neutral-900/95 px-5 py-3.5 text-xs font-medium text-violet-100 shadow-2xl">
                         <Loader2 className="h-4 w-4 animate-spin text-violet-400" />
                         <span>Clothsy AI is tailoring {selectedGarment.name}...</span>
                         <Sparkles className="h-3.5 w-3.5 text-fuchsia-400" />
