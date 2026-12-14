@@ -21,7 +21,11 @@ import {
   X,
   ArrowRight,
   Compass,
-  ShoppingBag
+  ShoppingBag,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Tag
 } from "lucide-react";
 import { CURATED_CATALOG } from "@/lib/catalog";
 import { SAMPLE_MODELS } from "@/lib/sample-models";
@@ -256,6 +260,11 @@ export default function StyleAIStudioPage() {
   const studioSectionRef = useRef<HTMLElement | null>(null);
   const inlinePersonInputRef = useRef<HTMLInputElement | null>(null);
   const inlineGarmentInputRef = useRef<HTMLInputElement | null>(null);
+  const modelCarouselRef = useRef<HTMLDivElement | null>(null);
+  const isDraggingModelsRef = useRef(false);
+  const dragStartXRef = useRef(0);
+  const dragStartScrollRef = useRef(0);
+  const didDragModelsRef = useRef(false);
 
   const [personImage, setPersonImage] = useState<string | null>(null);
   const [selectedSampleId, setSelectedSampleId] = useState<string | null>(null);
@@ -297,6 +306,7 @@ export default function StyleAIStudioPage() {
 
   const [stylistLoading, setStylistLoading] = useState(false);
   const [recommendation, setRecommendation] = useState<StylistRecommendation | null>(null);
+  const [isStylistExpanded, setIsStylistExpanded] = useState(true);
 
   const [tryOnLoading, setTryOnLoading] = useState(false);
   const [activeRender, setActiveRender] = useState<{
@@ -417,6 +427,7 @@ export default function StyleAIStudioPage() {
         throw new Error(data.error ?? "Stylist request failed");
       }
       setRecommendation(data);
+      setIsStylistExpanded(true);
       const firstMatch = garments.find((g) => data.selectedGarmentIds.includes(g.id));
       if (firstMatch) {
         setSelectedGarment(firstMatch);
@@ -456,6 +467,9 @@ export default function StyleAIStudioPage() {
     }
 
     setOpenInlinePicker(null);
+    if (recommendation) {
+      setIsStylistExpanded(false);
+    }
     const pairKey = buildPairKey(personImage, selectedGarment.imageUrl);
 
     const existingCached = clientTryOnCache.find((item) => item.pairKey === pairKey);
@@ -570,6 +584,21 @@ export default function StyleAIStudioPage() {
 
   const totalBagCount = cart.reduce((sum, item) => sum + item.quantity, 0);
 
+  const getEffectiveGarmentPrice = (
+    item: GarmentItem
+  ): { unitPrice: number; aiDiscountApplied: boolean } => {
+    const isAiPick = Boolean(
+      item.price > 0 && recommendation?.selectedGarmentIds.includes(item.id)
+    );
+    if (!isAiPick) {
+      return { unitPrice: item.price, aiDiscountApplied: false };
+    }
+    return {
+      unitPrice: Math.round(item.price * 0.85),
+      aiDiscountApplied: true
+    };
+  };
+
   const handleAddToBag = (
     garmentToAdd: GarmentItem = selectedGarment,
     sizeToAdd: GarmentSize = selectedSize,
@@ -579,6 +608,7 @@ export default function StyleAIStudioPage() {
     const resolvedPreview =
       previewUrl ??
       (garmentToAdd.id === selectedGarment.id ? tryOnResult?.resultImageUrl : undefined);
+    const { unitPrice, aiDiscountApplied } = getEffectiveGarmentPrice(garmentToAdd);
     const existingIndex = cart.findIndex((item) => item.id === lineId);
 
     if (existingIndex >= 0) {
@@ -587,6 +617,8 @@ export default function StyleAIStudioPage() {
           ? {
               ...item,
               quantity: item.quantity + 1,
+              unitPrice,
+              aiDiscountApplied,
               tryOnPreviewUrl: resolvedPreview ?? item.tryOnPreviewUrl
             }
           : item
@@ -598,6 +630,8 @@ export default function StyleAIStudioPage() {
         garment: garmentToAdd,
         size: sizeToAdd,
         quantity: 1,
+        unitPrice,
+        aiDiscountApplied,
         tryOnPreviewUrl: resolvedPreview
       };
       writeCartStorage([newItem, ...cart]);
@@ -684,6 +718,15 @@ export default function StyleAIStudioPage() {
     }
 
     if (tryOnResult) {
+      const { unitPrice: selectedUnitPrice, aiDiscountApplied: isSelectedAiDiscounted } =
+        getEffectiveGarmentPrice(selectedGarment);
+      const bagPriceLabel =
+        selectedGarment.price > 0
+          ? isSelectedAiDiscounted
+            ? `$${selectedUnitPrice} · 15% OFF`
+            : `$${selectedUnitPrice}`
+          : "";
+
       // Predict next fashion move based on what the user just tried on!
       if (selectedGarment.category === "tops" && !chainedFromRender) {
         const layerPiece =
@@ -700,8 +743,7 @@ export default function StyleAIStudioPage() {
           message: `Great base fit! Since the weather is "${weatherTags[0] ?? "Cool"}", layer "${layerPiece.name}" right over this rendered look — or add this tee to your bag.`,
           actionLabel: `Layer ${layerPiece.name.split(" ").slice(-2).join(" ")}`,
           action: { kind: "chain_piece", garment: layerPiece },
-          secondaryLabel:
-            selectedGarment.price > 0 ? `Add to Bag ($${selectedGarment.price})` : "Add to Bag",
+          secondaryLabel: bagPriceLabel ? `Add to Bag (${bagPriceLabel})` : "Add to Bag",
           secondaryAction: { kind: "add_to_bag" }
         };
       }
@@ -720,10 +762,11 @@ export default function StyleAIStudioPage() {
         return {
           stageLabel: "Fit Verified · Ready to Shop",
           message: altRecommended
-            ? `Fit verified! Add "${selectedGarment.name}" to your bag, or compare your AI Stylist's next pick: "${fallbackAlt.name}".`
+            ? `Fit verified! Add "${selectedGarment.name}" to your bag${
+                isSelectedAiDiscounted ? " with your 15% AI Stylist discount" : ""
+              }, or compare your AI Stylist's next pick: "${fallbackAlt.name}".`
             : `Fit verified & auto-saved! Add "${selectedGarment.name}" to your bag or compare against "${fallbackAlt.name}".`,
-          actionLabel:
-            selectedGarment.price > 0 ? `Add to Bag · $${selectedGarment.price}` : "Add to Bag",
+          actionLabel: bagPriceLabel ? `Add to Bag · ${bagPriceLabel}` : "Add to Bag",
           action: { kind: "add_to_bag" },
           secondaryLabel: `Compare ${fallbackAlt.name.split(" ").slice(-2).join(" ")}`,
           secondaryAction: { kind: "select_garment", garment: fallbackAlt }
@@ -863,20 +906,31 @@ export default function StyleAIStudioPage() {
               Lookbook: {lookbook.length}
             </span>
 
-            <button
-              type="button"
-              onClick={() => setIsCartOpen(true)}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-300 ${
-                justAddedToCart
-                  ? "scale-105 border-violet-400 bg-violet-500/20 text-white shadow-md shadow-violet-500/30"
-                  : totalBagCount > 0
-                  ? "border-violet-500/40 bg-violet-500/15 text-violet-100 hover:border-violet-400"
-                  : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-700 hover:text-white"
-              }`}
-            >
-              <ShoppingBag className="h-3.5 w-3.5 text-fuchsia-400" />
-              <span>Bag: {totalBagCount}</span>
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setIsCartOpen((prev) => !prev)}
+                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-300 ${
+                  justAddedToCart
+                    ? "scale-105 border-violet-400 bg-violet-500/20 text-white shadow-md shadow-violet-500/30"
+                    : totalBagCount > 0
+                    ? "border-violet-500/40 bg-violet-500/15 text-violet-100 hover:border-violet-400"
+                    : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-700 hover:text-white"
+                }`}
+              >
+                <ShoppingBag className="h-3.5 w-3.5 text-fuchsia-400" />
+                <span>Bag: {totalBagCount}</span>
+              </button>
+
+              <CartDrawer
+                isOpen={isCartOpen}
+                onClose={() => setIsCartOpen(false)}
+                items={cart}
+                onUpdateQuantity={handleUpdateBagQuantity}
+                onRemoveItem={handleRemoveBagItem}
+                onClearCart={handleClearBag}
+              />
+            </div>
           </div>
         </div>
       </header>
@@ -954,16 +1008,65 @@ export default function StyleAIStudioPage() {
                 <span className="text-xs text-neutral-400">JPEG / PNG &le; 4MB</span>
               </div>
 
-              {/* 1-Click Sample Models */}
+              {/* 1-Click Sample Models Horizontal Draggable Carousel */}
               <div className="mb-4">
                 <div className="mb-2 flex items-center justify-between">
                   <span className="inline-flex items-center gap-1.5 text-xs font-medium text-neutral-300">
                     <UserCheck className="h-3.5 w-3.5 text-violet-400" />
-                    Quick-Test Consented Models
+                    Quick-Test Models ({SAMPLE_MODELS.length})
                   </span>
-                  <span className="text-[11px] text-neutral-500">1-click ready</span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        modelCarouselRef.current?.scrollBy({ left: -210, behavior: "smooth" })
+                      }
+                      aria-label="Scroll models left"
+                      className="rounded-lg border border-neutral-800 bg-neutral-950 p-1 text-neutral-400 transition hover:border-violet-500/50 hover:text-white"
+                    >
+                      <ChevronLeft className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        modelCarouselRef.current?.scrollBy({ left: 210, behavior: "smooth" })
+                      }
+                      aria-label="Scroll models right"
+                      className="rounded-lg border border-neutral-800 bg-neutral-950 p-1 text-neutral-400 transition hover:border-violet-500/50 hover:text-white"
+                    >
+                      <ChevronRight className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
-                <div className="grid grid-cols-4 gap-2">
+                <div
+                  ref={modelCarouselRef}
+                  onMouseDown={(e) => {
+                    const el = modelCarouselRef.current;
+                    if (!el) return;
+                    isDraggingModelsRef.current = true;
+                    didDragModelsRef.current = false;
+                    dragStartXRef.current = e.pageX - el.offsetLeft;
+                    dragStartScrollRef.current = el.scrollLeft;
+                  }}
+                  onMouseMove={(e) => {
+                    const el = modelCarouselRef.current;
+                    if (!isDraggingModelsRef.current || !el) return;
+                    const x = e.pageX - el.offsetLeft;
+                    const delta = x - dragStartXRef.current;
+                    if (Math.abs(delta) > 5) {
+                      didDragModelsRef.current = true;
+                    }
+                    el.scrollLeft = dragStartScrollRef.current - delta;
+                  }}
+                  onMouseUp={() => {
+                    isDraggingModelsRef.current = false;
+                  }}
+                  onMouseLeave={() => {
+                    isDraggingModelsRef.current = false;
+                  }}
+                  className="flex gap-2.5 overflow-x-auto pb-1.5 snap-x snap-mandatory cursor-grab active:cursor-grabbing select-none"
+                  style={{ scrollbarWidth: "thin", scrollbarColor: "#3f3f46 transparent" }}
+                >
                   {SAMPLE_MODELS.map((model) => {
                     const isActive =
                       selectedSampleId === model.id && personImage === model.imageUrl;
@@ -971,8 +1074,11 @@ export default function StyleAIStudioPage() {
                       <button
                         key={model.id}
                         type="button"
-                        onClick={() => handleSelectSampleModel(model)}
-                        className={`group overflow-hidden rounded-xl border text-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                        onClick={() => {
+                          if (didDragModelsRef.current) return;
+                          handleSelectSampleModel(model);
+                        }}
+                        className={`group w-[82px] shrink-0 snap-start overflow-hidden rounded-xl border text-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                           isActive
                             ? "-translate-y-0.5 border-violet-500 bg-violet-500/15 shadow-md shadow-violet-500/20 ring-2 ring-violet-500/40"
                             : "border-neutral-800 bg-neutral-950/70 hover:-translate-y-0.5 hover:border-neutral-700"
@@ -982,6 +1088,7 @@ export default function StyleAIStudioPage() {
                           <img
                             src={model.imageUrl}
                             alt={model.name}
+                            draggable={false}
                             className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
                           />
                         </div>
@@ -1023,15 +1130,31 @@ export default function StyleAIStudioPage() {
                 </div>
               )}
 
-              {/* Responsible AI Consent Gate */}
-              <label className="mt-4 flex cursor-pointer items-start gap-2.5 rounded-xl border border-neutral-800 bg-neutral-950/70 p-3 text-xs text-neutral-300 transition hover:border-neutral-700">
+              {/* Sleek Custom Responsible AI Consent Gate */}
+              <label
+                className={`mt-4 flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-xs transition-all duration-200 ${
+                  consentConfirmed
+                    ? "border-emerald-500/40 bg-emerald-950/20 text-neutral-200 shadow-sm shadow-emerald-500/10"
+                    : "border-neutral-800 bg-neutral-950/70 text-neutral-300 hover:border-violet-500/40"
+                }`}
+              >
                 <input
                   type="checkbox"
                   checked={consentConfirmed}
                   onChange={(e) => setConsentConfirmed(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-neutral-700 accent-violet-500"
+                  className="sr-only"
                 />
-                <span>
+                <span
+                  aria-hidden="true"
+                  className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg border transition-all duration-200 ${
+                    consentConfirmed
+                      ? "border-emerald-400 bg-gradient-to-br from-emerald-500 to-teal-500 text-neutral-950 shadow-md shadow-emerald-500/30 scale-105"
+                      : "border-neutral-700 bg-neutral-900 text-transparent hover:border-violet-400"
+                  }`}
+                >
+                  <Check className="h-3.5 w-3.5 stroke-[3]" />
+                </span>
+                <span className="leading-relaxed">
                   <strong className="inline-flex items-center gap-1 text-neutral-100">
                     <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
                     Responsible AI Consent:
@@ -1100,47 +1223,78 @@ export default function StyleAIStudioPage() {
               </div>
 
               {recommendation && (
-                <div className="mt-4 space-y-2.5 rounded-xl border border-violet-500/30 bg-violet-500/10 p-4 text-xs animate-fade-slide-up">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-violet-200">
-                      {recommendation.headline}
-                    </span>
-                    <span className="shrink-0 rounded-full bg-violet-500/20 px-2 py-0.5 text-[11px] text-violet-300">
-                      {recommendation.confidenceScore}% match
-                    </span>
-                  </div>
-                  <p className="text-neutral-300 leading-relaxed">{recommendation.reasoning}</p>
-                  <p className="text-neutral-400">
-                    <strong className="text-neutral-200">Color Harmony:</strong>{" "}
-                    {recommendation.colorHarmony}
-                  </p>
-                  <p className="text-neutral-400">
-                    <strong className="text-neutral-200">Fit &amp; Silhouette:</strong>{" "}
-                    {recommendation.fitAdvice}
-                  </p>
-                  {recommendation.returnRiskNote && (
-                    <p className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-2 text-emerald-200">
-                      <strong className="text-emerald-300">
-                        Buyer Confidence &amp; Return Check:
-                      </strong>{" "}
-                      {recommendation.returnRiskNote}
-                    </p>
-                  )}
-                  <p className="text-neutral-400">
-                    <strong className="text-neutral-200">Wardrobe Gap:</strong>{" "}
-                    {recommendation.wardrobeGapTip}
-                  </p>
-                  <div className="flex items-center justify-between border-t border-violet-500/20 pt-2 text-[11px] text-neutral-400">
-                    <span>
-                      Engine:{" "}
-                      {recommendation.source === "gemini" ? "Gemini 2.5 Flash" : "Smart Rule Engine"}
-                    </span>
-                    {typeof recommendation.latencyMs === "number" && (
-                      <span>
-                        {recommendation.latencyMs}ms {recommendation.cached ? "(Cached)" : ""}
+                <div className="mt-4 overflow-hidden rounded-xl border border-violet-500/30 bg-violet-500/10 text-xs animate-fade-slide-up">
+                  <button
+                    type="button"
+                    onClick={() => setIsStylistExpanded((prev) => !prev)}
+                    className="flex w-full items-center justify-between gap-2 p-3.5 text-left transition hover:bg-violet-500/10"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate font-semibold text-violet-200">
+                          {recommendation.headline}
+                        </span>
+                        <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 border border-emerald-500/30">
+                          <Tag className="h-2.5 w-2.5" />
+                          15% OFF AI Picks
+                        </span>
+                      </div>
+                      {!isStylistExpanded && (
+                        <p className="mt-0.5 text-[11px] text-neutral-400">
+                          {recommendation.confidenceScore}% match &middot; Click to expand stylist notes
+                        </p>
+                      )}
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span className="rounded-full bg-violet-500/20 px-2 py-0.5 text-[11px] text-violet-300">
+                        {recommendation.confidenceScore}%
                       </span>
-                    )}
-                  </div>
+                      <ChevronDown
+                        className={`h-4 w-4 text-violet-300 transition-transform duration-300 ${
+                          isStylistExpanded ? "rotate-180" : ""
+                        }`}
+                      />
+                    </div>
+                  </button>
+
+                  {isStylistExpanded && (
+                    <div className="space-y-2.5 border-t border-violet-500/20 px-3.5 pt-3 pb-3.5">
+                      <p className="text-neutral-300 leading-relaxed">{recommendation.reasoning}</p>
+                      <p className="text-neutral-400">
+                        <strong className="text-neutral-200">Color Harmony:</strong>{" "}
+                        {recommendation.colorHarmony}
+                      </p>
+                      <p className="text-neutral-400">
+                        <strong className="text-neutral-200">Fit &amp; Silhouette:</strong>{" "}
+                        {recommendation.fitAdvice}
+                      </p>
+                      {recommendation.returnRiskNote && (
+                        <p className="rounded-lg border border-emerald-500/20 bg-emerald-500/10 px-2.5 py-2 text-emerald-200">
+                          <strong className="text-emerald-300">
+                            Buyer Confidence &amp; Return Check:
+                          </strong>{" "}
+                          {recommendation.returnRiskNote}
+                        </p>
+                      )}
+                      <p className="text-neutral-400">
+                        <strong className="text-neutral-200">Wardrobe Gap:</strong>{" "}
+                        {recommendation.wardrobeGapTip}
+                      </p>
+                      <div className="flex items-center justify-between border-t border-violet-500/20 pt-2 text-[11px] text-neutral-400">
+                        <span>
+                          Engine:{" "}
+                          {recommendation.source === "gemini"
+                            ? "Gemini 2.5 Flash"
+                            : "Smart Rule Engine"}
+                        </span>
+                        {typeof recommendation.latencyMs === "number" && (
+                          <span>
+                            {recommendation.latencyMs}ms {recommendation.cached ? "(Cached)" : ""}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  )}
                 </div>
               )}
             </section>
@@ -1231,8 +1385,20 @@ export default function StyleAIStudioPage() {
                   </h2>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2">
-                  {(["all", "outerwear", "tops", "dresses", "closet"] as const).map((cat) => (
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {(
+                    [
+                      "all",
+                      "outerwear",
+                      "tailoring",
+                      "tops",
+                      "knitwear",
+                      "streetwear",
+                      "dresses",
+                      "bottoms",
+                      "closet"
+                    ] as const
+                  ).map((cat) => (
                     <button
                       key={cat}
                       type="button"
@@ -1266,11 +1432,15 @@ export default function StyleAIStudioPage() {
                   your own garments in your browser.
                 </div>
               ) : (
-                <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
+                <div
+                  className="grid max-h-[540px] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3"
+                  style={{ scrollbarWidth: "thin", scrollbarColor: "#3f3f46 transparent" }}
+                >
                   {filteredGarments.map((item) => {
                     const isSelected = selectedGarment.id === item.id;
                     const isRecommended = recommendation?.selectedGarmentIds.includes(item.id);
                     const isCustom = item.id.startsWith("custom-");
+                    const { unitPrice, aiDiscountApplied } = getEffectiveGarmentPrice(item);
                     const isPairCached = Boolean(
                       personImage &&
                         clientTryOnCache.some(
@@ -1299,13 +1469,13 @@ export default function StyleAIStudioPage() {
                           <img
                             src={item.imageUrl}
                             alt={item.name}
-                            className="h-full w-full object-cover transition duration-300 group-hover:scale-105"
+                            className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
                           />
                         </div>
                         {isRecommended && (
                           <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
                             <Sparkles className="h-2.5 w-2.5" />
-                            AI Pick
+                            AI Pick &middot; 15% OFF
                           </span>
                         )}
                         {isPairCached && !isCustom && (
@@ -1327,8 +1497,17 @@ export default function StyleAIStudioPage() {
                           <div className="flex items-center justify-between gap-2">
                             <p className="truncate text-xs font-medium text-white">{item.name}</p>
                             {item.price > 0 && (
-                              <span className="shrink-0 text-xs font-semibold text-violet-300">
-                                ${item.price}
+                              <span className="shrink-0 text-xs font-semibold">
+                                {aiDiscountApplied ? (
+                                  <>
+                                    <span className="mr-1 text-[10px] text-neutral-500 line-through">
+                                      ${item.price}
+                                    </span>
+                                    <span className="text-emerald-300">${unitPrice}</span>
+                                  </>
+                                ) : (
+                                  <span className="text-violet-300">${item.price}</span>
+                                )}
                               </span>
                             )}
                           </div>
@@ -1471,51 +1650,73 @@ export default function StyleAIStudioPage() {
                   </div>
 
                   {/* Fit-Verified Add to Shopping Bag Conversion Bar */}
-                  <div className="mx-auto mt-3 flex max-w-[460px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-neutral-900/95 via-violet-950/25 to-neutral-900/95 p-3.5 shadow-lg">
-                    <div className="space-y-1.5">
-                      <div className="flex items-center gap-2">
-                        <span className="text-xs font-semibold text-white">
-                          {selectedGarment.name}
-                        </span>
-                        {selectedGarment.price > 0 && (
-                          <span className="rounded-md bg-violet-500/20 px-1.5 py-0.5 text-xs font-semibold text-violet-200">
-                            ${selectedGarment.price}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <span className="mr-1 text-[11px] text-neutral-400">Size:</span>
-                        {AVAILABLE_SIZES.map((sz) => (
-                          <button
-                            key={sz}
-                            type="button"
-                            onClick={() => setSelectedSize(sz)}
-                            className={`h-6 min-w-[26px] rounded-md border px-1.5 text-[11px] font-semibold transition ${
-                              selectedSize === sz
-                                ? "border-violet-400 bg-violet-600 text-white"
-                                : "border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-700 hover:text-white"
-                            }`}
-                          >
-                            {sz}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                  {(() => {
+                    const { unitPrice, aiDiscountApplied } =
+                      getEffectiveGarmentPrice(selectedGarment);
+                    return (
+                      <div className="mx-auto mt-3 flex max-w-[460px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-neutral-900/95 via-violet-950/25 to-neutral-900/95 p-3.5 shadow-lg">
+                        <div className="space-y-1.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-xs font-semibold text-white">
+                              {selectedGarment.name}
+                            </span>
+                            {selectedGarment.price > 0 && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-violet-500/20 px-1.5 py-0.5 text-xs font-semibold">
+                                {aiDiscountApplied ? (
+                                  <>
+                                    <span className="text-[10px] text-neutral-400 line-through">
+                                      ${selectedGarment.price}
+                                    </span>
+                                    <span className="text-emerald-300">${unitPrice}</span>
+                                    <span className="ml-0.5 rounded bg-emerald-500/20 px-1 text-[9px] text-emerald-300">
+                                      -15% AI Pick
+                                    </span>
+                                  </>
+                                ) : (
+                                  <span className="text-violet-200">${selectedGarment.price}</span>
+                                )}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1">
+                            <span className="mr-1 text-[11px] text-neutral-400">Size:</span>
+                            {AVAILABLE_SIZES.map((sz) => (
+                              <button
+                                key={sz}
+                                type="button"
+                                onClick={() => setSelectedSize(sz)}
+                                className={`h-6 min-w-[26px] rounded-md border px-1.5 text-[11px] font-semibold transition ${
+                                  selectedSize === sz
+                                    ? "border-violet-400 bg-violet-600 text-white"
+                                    : "border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-700 hover:text-white"
+                                }`}
+                              >
+                                {sz}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
 
-                    <button
-                      type="button"
-                      onClick={() =>
-                        handleAddToBag(selectedGarment, selectedSize, tryOnResult.resultImageUrl)
-                      }
-                      className="inline-flex items-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-xs font-semibold text-neutral-950 shadow-md transition hover:-translate-y-0.5 hover:bg-white"
-                    >
-                      <ShoppingBag className="h-3.5 w-3.5 text-violet-700" />
-                      <span>
-                        Add to Bag
-                        {selectedGarment.price > 0 ? ` · $${selectedGarment.price}` : ""}
-                      </span>
-                    </button>
-                  </div>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleAddToBag(
+                              selectedGarment,
+                              selectedSize,
+                              tryOnResult.resultImageUrl
+                            )
+                          }
+                          className="inline-flex items-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-xs font-semibold text-neutral-950 shadow-md transition hover:-translate-y-0.5 hover:bg-white"
+                        >
+                          <ShoppingBag className="h-3.5 w-3.5 text-violet-700" />
+                          <span>
+                            Add to Bag
+                            {selectedGarment.price > 0 ? ` · $${unitPrice}` : ""}
+                          </span>
+                        </button>
+                      </div>
+                    );
+                  })()}
                 </div>
               ) : (
                 <div className="relative overflow-hidden rounded-2xl border border-neutral-800/90 bg-neutral-950/70 p-6">
@@ -1786,15 +1987,6 @@ export default function StyleAIStudioPage() {
           </div>
         </div>
       </main>
-
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => setIsCartOpen(false)}
-        items={cart}
-        onUpdateQuantity={handleUpdateBagQuantity}
-        onRemoveItem={handleRemoveBagItem}
-        onClearCart={handleClearBag}
-      />
     </div>
   );
 }

@@ -1,4 +1,11 @@
-export type GarmentCategory = "tops" | "outerwear" | "dresses" | "bottoms";
+export type GarmentCategory =
+  | "outerwear"
+  | "tops"
+  | "knitwear"
+  | "tailoring"
+  | "streetwear"
+  | "dresses"
+  | "bottoms";
 
 export interface GarmentItem {
   id: string;
@@ -67,6 +74,8 @@ export interface CartItem {
   garment: GarmentItem;
   size: GarmentSize;
   quantity: number;
+  unitPrice: number;
+  aiDiscountApplied: boolean;
   tryOnPreviewUrl?: string;
 }
 
