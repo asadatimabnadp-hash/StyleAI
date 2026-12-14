@@ -17,6 +17,8 @@ import {
   Plus,
   Check,
   Eye,
+  EyeOff,
+  Lock,
   RefreshCw,
   X,
   ArrowRight,
@@ -39,6 +41,7 @@ import {
   StylistRecommendation,
   TryOnResponse
 } from "@/types/fashion";
+import { applyOnDeviceFaceBlur, stripExifFromFile } from "@/lib/privacy-shield";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import { CartDrawer } from "@/components/CartDrawer";
 import { TagSelector } from "@/components/TagSelector";
@@ -267,8 +270,17 @@ export default function StyleAIStudioPage() {
   const didDragModelsRef = useRef(false);
 
   const [personImage, setPersonImage] = useState<string | null>(null);
+  const [rawPersonImage, setRawPersonImage] = useState<string | null>(null);
   const [selectedSampleId, setSelectedSampleId] = useState<string | null>(null);
   const [consentConfirmed, setConsentConfirmed] = useState(false);
+  const [faceBlurEnabled, setFaceBlurEnabled] = useState(false);
+  const [faceBlurLoading, setFaceBlurLoading] = useState(false);
+  const [faceBlurMethod, setFaceBlurMethod] = useState<"face-detector" | "portrait-region" | null>(
+    null
+  );
+  const [exifStripped, setExifStripped] = useState(false);
+  const [incognitoMode, setIncognitoMode] = useState(false);
+  const [purgeNotice, setPurgeNotice] = useState(false);
 
   const customCloset = useSyncExternalStore(
     subscribeStorage,
@@ -345,30 +357,96 @@ export default function StyleAIStudioPage() {
 
   const selectedModelMeta = SAMPLE_MODELS.find((m) => m.id === selectedSampleId);
 
+  const applyPrivacyMaskIfNeeded = async (sourceUrl: string, shouldBlur: boolean) => {
+    if (!shouldBlur) {
+      setPersonImage(sourceUrl);
+      setFaceBlurMethod(null);
+      return;
+    }
+
+    setFaceBlurLoading(true);
+    try {
+      const { maskedDataUrl, method } = await applyOnDeviceFaceBlur(sourceUrl);
+      setPersonImage(maskedDataUrl);
+      setFaceBlurMethod(method);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error
+          ? err.message
+          : "On-device face blur could not process this photo."
+      );
+      setPersonImage(sourceUrl);
+      setFaceBlurEnabled(false);
+      setFaceBlurMethod(null);
+    } finally {
+      setFaceBlurLoading(false);
+    }
+  };
+
+  const handleToggleFaceBlur = () => {
+    const next = !faceBlurEnabled;
+    setFaceBlurEnabled(next);
+    setErrorMessage(null);
+    if (rawPersonImage) {
+      void applyPrivacyMaskIfNeeded(rawPersonImage, next);
+    }
+  };
+
+  const handlePurgePrivacySession = () => {
+    setPersonImage(null);
+    setRawPersonImage(null);
+    setSelectedSampleId(null);
+    setChainedFromRender(false);
+    setActiveRender(null);
+    setRecommendation(null);
+    setConsentConfirmed(false);
+    setFaceBlurEnabled(false);
+    setFaceBlurMethod(null);
+    setExifStripped(false);
+    setOpenInlinePicker(null);
+    setErrorMessage(null);
+    try {
+      window.localStorage.removeItem(LOOKBOOK_STORAGE_KEY);
+      window.localStorage.removeItem(TRYON_CACHE_STORAGE_KEY);
+      window.dispatchEvent(new Event(STORAGE_CHANGE_EVENT));
+    } catch {
+      // Ignore storage errors
+    }
+    setPurgeNotice(true);
+    setTimeout(() => setPurgeNotice(false), 3000);
+  };
+
   const handleSelectSampleModel = (model: SampleModel) => {
-    setPersonImage(model.imageUrl);
+    setRawPersonImage(model.imageUrl);
+    setExifStripped(false);
     setSelectedSampleId(model.id);
     setConsentConfirmed(true);
     setChainedFromRender(false);
     setOpenInlinePicker(null);
     setErrorMessage(null);
+    void applyPrivacyMaskIfNeeded(model.imageUrl, faceBlurEnabled);
   };
 
-  const handlePersonUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
+  const handlePersonUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setPersonImage(reader.result);
-        setSelectedSampleId(null);
-        setChainedFromRender(false);
-        setOpenInlinePicker(null);
-        setErrorMessage(null);
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = "";
+    if (!file) return;
+
+    setSelectedSampleId(null);
+    setChainedFromRender(false);
+    setOpenInlinePicker(null);
+    setErrorMessage(null);
+
+    try {
+      const cleanDataUrl = await stripExifFromFile(file);
+      setRawPersonImage(cleanDataUrl);
+      setExifStripped(true);
+      await applyPrivacyMaskIfNeeded(cleanDataUrl, faceBlurEnabled);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Failed to process uploaded photo safely."
+      );
+    }
   };
 
   const handleSelectGarment = (item: GarmentItem) => {
@@ -516,7 +594,7 @@ export default function StyleAIStudioPage() {
 
       setActiveRender({ pairKey, response: data });
 
-      if (data.mode === "live" && data.resultImageUrl) {
+      if (data.mode === "live" && data.resultImageUrl && !incognitoMode) {
         saveClientTryOnCache(
           {
             pairKey,
@@ -895,6 +973,43 @@ export default function StyleAIStudioPage() {
                 My Closet: {customCloset.length}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setIncognitoMode((prev) => !prev)}
+              title="Zero-Trace Incognito: renders stay in RAM only and never save to browser storage"
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                incognitoMode
+                  ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/20"
+                  : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-700 hover:text-white"
+              }`}
+            >
+              <EyeOff className={`h-3.5 w-3.5 ${incognitoMode ? "text-emerald-400" : "text-neutral-400"}`} />
+              {incognitoMode ? "Zero-Trace ON" : "Incognito"}
+            </button>
+
+            <button
+              type="button"
+              onClick={handlePurgePrivacySession}
+              title="Purge uploaded photos, lookbook, and local cache immediately"
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+                purgeNotice
+                  ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
+                  : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200"
+              }`}
+            >
+              {purgeNotice ? (
+                <>
+                  <Check className="h-3.5 w-3.5 text-emerald-400" />
+                  Purged!
+                </>
+              ) : (
+                <>
+                  <Trash2 className="h-3.5 w-3.5 text-neutral-400" />
+                  <span className="hidden md:inline">Purge</span>
+                </>
+              )}
+            </button>
+
             <span
               className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
                 justAutoSaved
@@ -1129,6 +1244,68 @@ export default function StyleAIStudioPage() {
                   </span>
                 </div>
               )}
+
+              {/* On-Device Privacy Shield Controls */}
+              <div className="mt-3 rounded-xl border border-neutral-800/90 bg-neutral-950/75 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <Lock className="h-3.5 w-3.5 text-emerald-400" />
+                    <div>
+                      <p className="text-[11px] font-semibold text-neutral-100">
+                        On-Device Privacy Shield
+                      </p>
+                      <p className="text-[10px] text-neutral-400">
+                        {faceBlurEnabled
+                          ? faceBlurMethod === "face-detector"
+                            ? "Face detected & blurred locally before upload"
+                            : "Head/face region blurred locally before upload"
+                          : "Blur face on your device before AI sees it"}
+                      </p>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleToggleFaceBlur}
+                    disabled={faceBlurLoading}
+                    aria-pressed={faceBlurEnabled}
+                    className={`inline-flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition ${
+                      faceBlurEnabled
+                        ? "border-emerald-500/50 bg-emerald-500/20 text-emerald-200 shadow-sm shadow-emerald-500/20"
+                        : "border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-emerald-500/40 hover:text-white"
+                    }`}
+                  >
+                    {faceBlurLoading ? (
+                      <Loader2 className="h-3 w-3 animate-spin" />
+                    ) : (
+                      <EyeOff className="h-3 w-3" />
+                    )}
+                    {faceBlurEnabled ? "Face Blurred" : "Blur Face"}
+                  </button>
+                </div>
+
+                {(exifStripped || incognitoMode || faceBlurEnabled) && (
+                  <div className="mt-2 flex flex-wrap gap-1.5 border-t border-neutral-800/80 pt-2">
+                    {faceBlurEnabled && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
+                        <Check className="h-2.5 w-2.5" />
+                        Zero-Identity Mode
+                      </span>
+                    )}
+                    {exifStripped && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-teal-500/30 bg-teal-500/10 px-2 py-0.5 text-[10px] text-teal-300">
+                        <Check className="h-2.5 w-2.5" />
+                        EXIF &amp; GPS Stripped
+                      </span>
+                    )}
+                    {incognitoMode && (
+                      <span className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-0.5 text-[10px] text-amber-200">
+                        <EyeOff className="h-2.5 w-2.5" />
+                        RAM Only · 0 Trace
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
 
               {/* Sleek Custom Responsible AI Consent Gate */}
               <label
