@@ -60,6 +60,16 @@ export interface TryOnResponse {
   remainingCredits?: number;
 }
 
+export type GarmentSize = "XS" | "S" | "M" | "L" | "XL";
+
+export interface CartItem {
+  id: string;
+  garment: GarmentItem;
+  size: GarmentSize;
+  quantity: number;
+  tryOnPreviewUrl?: string;
+}
+
 export interface LookbookEntry {
   id: string;
   createdAt: string;

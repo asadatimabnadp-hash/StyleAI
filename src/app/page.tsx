@@ -20,19 +20,23 @@ import {
   RefreshCw,
   X,
   ArrowRight,
-  Compass
+  Compass,
+  ShoppingBag
 } from "lucide-react";
 import { CURATED_CATALOG } from "@/lib/catalog";
 import { SAMPLE_MODELS } from "@/lib/sample-models";
 import {
+  CartItem,
   GarmentCategory,
   GarmentItem,
+  GarmentSize,
   LookbookEntry,
   SampleModel,
   StylistRecommendation,
   TryOnResponse
 } from "@/types/fashion";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
+import { CartDrawer } from "@/components/CartDrawer";
 import { TagSelector } from "@/components/TagSelector";
 import {
   OCCASION_QUICK_TAGS,
@@ -46,8 +50,10 @@ import {
 const CLOSET_STORAGE_KEY = "styleai_custom_closet_v1";
 const LOOKBOOK_STORAGE_KEY = "styleai_saved_lookbook_v1";
 const TRYON_CACHE_STORAGE_KEY = "styleai_tryon_cache_v1";
+const CART_STORAGE_KEY = "styleai_shopping_bag_v1";
 const STORAGE_CHANGE_EVENT = "styleai-storage-update";
 const CLIENT_TRYON_TTL_MS = 22 * 60 * 60 * 1000; // 22 hours (Clothsy CDN URLs last 24h)
+const AVAILABLE_SIZES: GarmentSize[] = ["XS", "S", "M", "L", "XL"];
 
 interface ClientCachedRender {
   pairKey: string;
@@ -62,7 +68,8 @@ type CopilotActionDescriptor =
   | { kind: "ask_stylist" }
   | { kind: "run_tryon" }
   | { kind: "chain_piece"; garment: GarmentItem }
-  | { kind: "select_garment"; garment: GarmentItem };
+  | { kind: "select_garment"; garment: GarmentItem }
+  | { kind: "add_to_bag" };
 
 interface CopilotSuggestion {
   stageLabel: string;
@@ -84,6 +91,10 @@ const EMPTY_LOOKBOOK: LookbookEntry[] = [];
 let cachedTryOnRaw: string | null = null;
 let cachedTryOnSnapshot: ClientCachedRender[] = [];
 const EMPTY_TRYON_CACHE: ClientCachedRender[] = [];
+
+let cachedCartRaw: string | null = null;
+let cachedCartSnapshot: CartItem[] = [];
+const EMPTY_CART: CartItem[] = [];
 
 function subscribeStorage(callback: () => void): () => void {
   window.addEventListener("storage", callback);
@@ -166,6 +177,32 @@ function writeLookbookStorage(next: LookbookEntry[]): void {
   }
 }
 
+function getCartSnapshot(): CartItem[] {
+  try {
+    const raw = window.localStorage.getItem(CART_STORAGE_KEY);
+    if (raw === cachedCartRaw) return cachedCartSnapshot;
+    cachedCartRaw = raw;
+    if (!raw) {
+      cachedCartSnapshot = EMPTY_CART;
+      return cachedCartSnapshot;
+    }
+    const parsed = JSON.parse(raw) as unknown;
+    cachedCartSnapshot = Array.isArray(parsed) ? (parsed as CartItem[]) : EMPTY_CART;
+    return cachedCartSnapshot;
+  } catch {
+    return EMPTY_CART;
+  }
+}
+
+function writeCartStorage(next: CartItem[]): void {
+  try {
+    window.localStorage.setItem(CART_STORAGE_KEY, JSON.stringify(next.slice(0, 24)));
+    window.dispatchEvent(new Event(STORAGE_CHANGE_EVENT));
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function autoSaveLookToStorage(
   entryInput: Omit<LookbookEntry, "id" | "createdAt">,
   existing: LookbookEntry[]
@@ -239,8 +276,12 @@ export default function StyleAIStudioPage() {
     getTryOnCacheSnapshot,
     () => EMPTY_TRYON_CACHE
   );
+  const cart = useSyncExternalStore(subscribeStorage, getCartSnapshot, () => EMPTY_CART);
 
   const [selectedGarment, setSelectedGarment] = useState<GarmentItem>(CURATED_CATALOG[0]);
+  const [selectedSize, setSelectedSize] = useState<GarmentSize>("M");
+  const [isCartOpen, setIsCartOpen] = useState(false);
+  const [justAddedToCart, setJustAddedToCart] = useState(false);
   const [activeCategory, setActiveCategory] = useState<"all" | "closet" | GarmentCategory>("all");
 
   // Inline quick-swap drawers inside Section 4 pairing cards
@@ -527,6 +568,63 @@ export default function StyleAIStudioPage() {
     writeLookbookStorage(lookbook.filter((item) => item.id !== id));
   };
 
+  const totalBagCount = cart.reduce((sum, item) => sum + item.quantity, 0);
+
+  const handleAddToBag = (
+    garmentToAdd: GarmentItem = selectedGarment,
+    sizeToAdd: GarmentSize = selectedSize,
+    previewUrl?: string
+  ) => {
+    const lineId = `${garmentToAdd.id}-${sizeToAdd}`;
+    const resolvedPreview =
+      previewUrl ??
+      (garmentToAdd.id === selectedGarment.id ? tryOnResult?.resultImageUrl : undefined);
+    const existingIndex = cart.findIndex((item) => item.id === lineId);
+
+    if (existingIndex >= 0) {
+      const updated = cart.map((item, idx) =>
+        idx === existingIndex
+          ? {
+              ...item,
+              quantity: item.quantity + 1,
+              tryOnPreviewUrl: resolvedPreview ?? item.tryOnPreviewUrl
+            }
+          : item
+      );
+      writeCartStorage(updated);
+    } else {
+      const newItem: CartItem = {
+        id: lineId,
+        garment: garmentToAdd,
+        size: sizeToAdd,
+        quantity: 1,
+        tryOnPreviewUrl: resolvedPreview
+      };
+      writeCartStorage([newItem, ...cart]);
+    }
+
+    setJustAddedToCart(true);
+    window.setTimeout(() => setJustAddedToCart(false), 1800);
+    setIsCartOpen(true);
+  };
+
+  const handleUpdateBagQuantity = (lineId: string, delta: number) => {
+    const updated = cart
+      .map((item) =>
+        item.id === lineId ? { ...item, quantity: item.quantity + delta } : item
+      )
+      .filter((item) => item.quantity > 0);
+    writeCartStorage(updated);
+  };
+
+  const handleRemoveBagItem = (lineId: string) => {
+    writeCartStorage(cart.filter((item) => item.id !== lineId));
+  };
+
+  const handleClearBag = () => {
+    writeCartStorage([]);
+  };
+
   const executeCopilotAction = (descriptor: CopilotActionDescriptor) => {
     switch (descriptor.kind) {
       case "select_model":
@@ -546,6 +644,9 @@ export default function StyleAIStudioPage() {
         break;
       case "select_garment":
         handleSelectGarment(descriptor.garment);
+        break;
+      case "add_to_bag":
+        handleAddToBag();
         break;
     }
   };
@@ -596,9 +697,12 @@ export default function StyleAIStudioPage() {
 
         return {
           stageLabel: "Smart Layering Tip",
-          message: `Great base fit! Since the weather is "${weatherTags[0] ?? "Cool"}", layer "${layerPiece.name}" right over this rendered look.`,
+          message: `Great base fit! Since the weather is "${weatherTags[0] ?? "Cool"}", layer "${layerPiece.name}" right over this rendered look — or add this tee to your bag.`,
           actionLabel: `Layer ${layerPiece.name.split(" ").slice(-2).join(" ")}`,
-          action: { kind: "chain_piece", garment: layerPiece }
+          action: { kind: "chain_piece", garment: layerPiece },
+          secondaryLabel:
+            selectedGarment.price > 0 ? `Add to Bag ($${selectedGarment.price})` : "Add to Bag",
+          secondaryAction: { kind: "add_to_bag" }
         };
       }
 
@@ -614,12 +718,15 @@ export default function StyleAIStudioPage() {
 
       if (fallbackAlt) {
         return {
-          stageLabel: "Next Style Move",
+          stageLabel: "Fit Verified · Ready to Shop",
           message: altRecommended
-            ? `Your AI Stylist also shortlisted "${fallbackAlt.name}" for ${occasion}. Compare how it drapes next!`
-            : `Look auto-saved! Want to compare this silhouette against "${fallbackAlt.name}"?`,
-          actionLabel: `Switch to ${fallbackAlt.name.split(" ").slice(-2).join(" ")}`,
-          action: { kind: "select_garment", garment: fallbackAlt }
+            ? `Fit verified! Add "${selectedGarment.name}" to your bag, or compare your AI Stylist's next pick: "${fallbackAlt.name}".`
+            : `Fit verified & auto-saved! Add "${selectedGarment.name}" to your bag or compare against "${fallbackAlt.name}".`,
+          actionLabel:
+            selectedGarment.price > 0 ? `Add to Bag · $${selectedGarment.price}` : "Add to Bag",
+          action: { kind: "add_to_bag" },
+          secondaryLabel: `Compare ${fallbackAlt.name.split(" ").slice(-2).join(" ")}`,
+          secondaryAction: { kind: "select_garment", garment: fallbackAlt }
         };
       }
     }
@@ -746,7 +853,7 @@ export default function StyleAIStudioPage() {
               </span>
             )}
             <span
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
+              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
                 justAutoSaved
                   ? "scale-105 border-emerald-500/60 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/25"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300"
@@ -755,6 +862,21 @@ export default function StyleAIStudioPage() {
               <Bookmark className="h-3.5 w-3.5 text-violet-400" />
               Lookbook: {lookbook.length}
             </span>
+
+            <button
+              type="button"
+              onClick={() => setIsCartOpen(true)}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-300 ${
+                justAddedToCart
+                  ? "scale-105 border-violet-400 bg-violet-500/20 text-white shadow-md shadow-violet-500/30"
+                  : totalBagCount > 0
+                  ? "border-violet-500/40 bg-violet-500/15 text-violet-100 hover:border-violet-400"
+                  : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-700 hover:text-white"
+              }`}
+            >
+              <ShoppingBag className="h-3.5 w-3.5 text-fuchsia-400" />
+              <span>Bag: {totalBagCount}</span>
+            </button>
           </div>
         </div>
       </header>
@@ -1202,10 +1324,31 @@ export default function StyleAIStudioPage() {
                           </button>
                         )}
                         <div className="p-2.5">
-                          <p className="truncate text-xs font-medium text-white">{item.name}</p>
-                          <p className="truncate text-[11px] text-neutral-400">
-                            {item.brand} &middot; {item.color}
-                          </p>
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="truncate text-xs font-medium text-white">{item.name}</p>
+                            {item.price > 0 && (
+                              <span className="shrink-0 text-xs font-semibold text-violet-300">
+                                ${item.price}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1 flex items-center justify-between gap-2">
+                            <p className="truncate text-[11px] text-neutral-400">
+                              {item.brand} &middot; {item.color}
+                            </p>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleAddToBag(item, selectedSize);
+                              }}
+                              title="Quick add to shopping bag"
+                              className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-neutral-700/80 bg-neutral-900 px-2 py-0.5 text-[10px] font-medium text-neutral-200 transition hover:border-violet-500 hover:bg-violet-600 hover:text-white"
+                            >
+                              <ShoppingBag className="h-2.5 w-2.5" />
+                              + Bag
+                            </button>
+                          </div>
                         </div>
                       </div>
                     );
@@ -1325,6 +1468,53 @@ export default function StyleAIStudioPage() {
                       Latency: {tryOnResult.latencyMs}ms{" "}
                       {tryOnResult.cached ? "(Cached · 0 credits used)" : ""}
                     </span>
+                  </div>
+
+                  {/* Fit-Verified Add to Shopping Bag Conversion Bar */}
+                  <div className="mx-auto mt-3 flex max-w-[460px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-neutral-900/95 via-violet-950/25 to-neutral-900/95 p-3.5 shadow-lg">
+                    <div className="space-y-1.5">
+                      <div className="flex items-center gap-2">
+                        <span className="text-xs font-semibold text-white">
+                          {selectedGarment.name}
+                        </span>
+                        {selectedGarment.price > 0 && (
+                          <span className="rounded-md bg-violet-500/20 px-1.5 py-0.5 text-xs font-semibold text-violet-200">
+                            ${selectedGarment.price}
+                          </span>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-1">
+                        <span className="mr-1 text-[11px] text-neutral-400">Size:</span>
+                        {AVAILABLE_SIZES.map((sz) => (
+                          <button
+                            key={sz}
+                            type="button"
+                            onClick={() => setSelectedSize(sz)}
+                            className={`h-6 min-w-[26px] rounded-md border px-1.5 text-[11px] font-semibold transition ${
+                              selectedSize === sz
+                                ? "border-violet-400 bg-violet-600 text-white"
+                                : "border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-700 hover:text-white"
+                            }`}
+                          >
+                            {sz}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleAddToBag(selectedGarment, selectedSize, tryOnResult.resultImageUrl)
+                      }
+                      className="inline-flex items-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-xs font-semibold text-neutral-950 shadow-md transition hover:-translate-y-0.5 hover:bg-white"
+                    >
+                      <ShoppingBag className="h-3.5 w-3.5 text-violet-700" />
+                      <span>
+                        Add to Bag
+                        {selectedGarment.price > 0 ? ` · $${selectedGarment.price}` : ""}
+                      </span>
+                    </button>
                   </div>
                 </div>
               ) : (
@@ -1596,6 +1786,15 @@ export default function StyleAIStudioPage() {
           </div>
         </div>
       </main>
+
+      <CartDrawer
+        isOpen={isCartOpen}
+        onClose={() => setIsCartOpen(false)}
+        items={cart}
+        onUpdateQuantity={handleUpdateBagQuantity}
+        onRemoveItem={handleRemoveBagItem}
+        onClearCart={handleClearBag}
+      />
     </div>
   );
 }
