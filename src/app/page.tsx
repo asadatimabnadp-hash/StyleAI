@@ -16,7 +16,9 @@ import {
   Layers,
   Plus,
   Check,
-  Eye
+  Eye,
+  RefreshCw,
+  X
 } from "lucide-react";
 import { CURATED_CATALOG } from "@/lib/catalog";
 import { SAMPLE_MODELS } from "@/lib/sample-models";
@@ -138,11 +140,26 @@ function writeClosetStorage(next: GarmentItem[]): void {
 
 function writeLookbookStorage(next: LookbookEntry[]): void {
   try {
-    window.localStorage.setItem(LOOKBOOK_STORAGE_KEY, JSON.stringify(next.slice(0, 16)));
+    window.localStorage.setItem(LOOKBOOK_STORAGE_KEY, JSON.stringify(next.slice(0, 20)));
     window.dispatchEvent(new Event(STORAGE_CHANGE_EVENT));
   } catch {
     // Ignore storage quota errors
   }
+}
+
+function autoSaveLookToStorage(
+  entryInput: Omit<LookbookEntry, "id" | "createdAt">,
+  existing: LookbookEntry[]
+): void {
+  if (existing.some((item) => item.resultImageUrl === entryInput.resultImageUrl)) {
+    return;
+  }
+  const entry: LookbookEntry = {
+    ...entryInput,
+    id: `look-${Date.now()}`,
+    createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
+  };
+  writeLookbookStorage([entry, ...existing]);
 }
 
 function fingerprintImage(src: string): string {
@@ -175,6 +192,8 @@ function saveClientTryOnCache(
 
 export default function StyleAIStudioPage() {
   const studioSectionRef = useRef<HTMLElement | null>(null);
+  const inlinePersonInputRef = useRef<HTMLInputElement | null>(null);
+  const inlineGarmentInputRef = useRef<HTMLInputElement | null>(null);
 
   const [personImage, setPersonImage] = useState<string | null>(null);
   const [selectedSampleId, setSelectedSampleId] = useState<string | null>(null);
@@ -199,6 +218,9 @@ export default function StyleAIStudioPage() {
   const [selectedGarment, setSelectedGarment] = useState<GarmentItem>(CURATED_CATALOG[0]);
   const [activeCategory, setActiveCategory] = useState<"all" | "closet" | GarmentCategory>("all");
 
+  // Inline quick-swap drawers inside Section 4 pairing cards
+  const [openInlinePicker, setOpenInlinePicker] = useState<"model" | "garment" | null>(null);
+
   const [occasionTags, setOccasionTags] = useState<string[]>(["Gallery Opening"]);
   const [weatherTags, setWeatherTags] = useState<string[]>(["Cool 16°C", "Breezy Evening"]);
   const [styleVibeTags, setStyleVibeTags] = useState<string[]>(["Minimalist", "Editorial"]);
@@ -217,12 +239,12 @@ export default function StyleAIStudioPage() {
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [chainedFromRender, setChainedFromRender] = useState(false);
+  const [justAutoSaved, setJustAutoSaved] = useState(false);
 
   const garments = [...customCloset, ...CURATED_CATALOG];
 
   const currentPairKey = personImage ? buildPairKey(personImage, selectedGarment.imageUrl) : null;
 
-  // Check if current (person + garment) matches the active render or persisted browser cache
   const cachedForCurrentPair = currentPairKey
     ? clientTryOnCache.find((item) => item.pairKey === currentPairKey)
     : undefined;
@@ -252,6 +274,7 @@ export default function StyleAIStudioPage() {
     setSelectedSampleId(model.id);
     setConsentConfirmed(true);
     setChainedFromRender(false);
+    setOpenInlinePicker(null);
     setErrorMessage(null);
   };
 
@@ -264,14 +287,17 @@ export default function StyleAIStudioPage() {
         setPersonImage(reader.result);
         setSelectedSampleId(null);
         setChainedFromRender(false);
+        setOpenInlinePicker(null);
         setErrorMessage(null);
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
   const handleSelectGarment = (item: GarmentItem) => {
     setSelectedGarment(item);
+    setOpenInlinePicker(null);
     setErrorMessage(null);
   };
 
@@ -296,9 +322,11 @@ export default function StyleAIStudioPage() {
         writeClosetStorage([customItem, ...customCloset]);
         setSelectedGarment(customItem);
         setActiveCategory("closet");
+        setOpenInlinePicker(null);
       }
     };
     reader.readAsDataURL(file);
+    e.target.value = "";
   };
 
   const handleRemoveCustomGarment = (id: string, e: React.MouseEvent) => {
@@ -334,19 +362,36 @@ export default function StyleAIStudioPage() {
     }
   };
 
+  const triggerAutoSaveFeedback = (resultUrl: string, basePersonUrl: string) => {
+    autoSaveLookToStorage(
+      {
+        occasion,
+        personImageUrl: basePersonUrl,
+        resultImageUrl: resultUrl,
+        garment: selectedGarment,
+        stylistNote: recommendation?.headline
+      },
+      lookbook
+    );
+    setJustAutoSaved(true);
+    window.setTimeout(() => setJustAutoSaved(false), 2600);
+  };
+
   const handleRunTryOn = async () => {
     if (!personImage) {
-      setErrorMessage("Please upload your photo or choose a 1-click sample model first.");
+      setOpenInlinePicker("model");
+      setErrorMessage("Pick a 1-click sample model or upload your photo in the left slot first.");
+      studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return;
     }
     if (!consentConfirmed) {
-      setErrorMessage("Please confirm explicit consent and no minors before running try-on.");
+      setErrorMessage("Please confirm Responsible AI Consent on the left before running try-on.");
       return;
     }
 
+    setOpenInlinePicker(null);
     const pairKey = buildPairKey(personImage, selectedGarment.imageUrl);
 
-    // Instant client-side cache hit (survives Vercel redeploys & page refreshes with 0 credits)
     const existingCached = clientTryOnCache.find((item) => item.pairKey === pairKey);
     if (existingCached) {
       setActiveRender({
@@ -359,6 +404,7 @@ export default function StyleAIStudioPage() {
           mode: "live"
         }
       });
+      triggerAutoSaveFeedback(existingCached.resultImageUrl, personImage);
       studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return;
     }
@@ -399,6 +445,7 @@ export default function StyleAIStudioPage() {
           },
           clientTryOnCache
         );
+        triggerAutoSaveFeedback(data.resultImageUrl, personImage);
       }
     } catch (err) {
       setErrorMessage(err instanceof Error ? err.message : "Virtual try-on failed.");
@@ -415,18 +462,15 @@ export default function StyleAIStudioPage() {
     setActiveRender(null);
   };
 
-  const handleSaveToLookbook = () => {
-    if (!personImage || !tryOnResult || isCurrentLookSaved) return;
-    const entry: LookbookEntry = {
-      id: `look-${Date.now()}`,
-      createdAt: new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }),
-      occasion,
-      personImageUrl: personImage,
-      resultImageUrl: tryOnResult.resultImageUrl,
-      garment: selectedGarment,
-      stylistNote: recommendation?.headline
-    };
-    writeLookbookStorage([entry, ...lookbook]);
+  const handleManualSaveToggle = () => {
+    if (!personImage || !tryOnResult) return;
+    if (isCurrentLookSaved) {
+      writeLookbookStorage(
+        lookbook.filter((item) => item.resultImageUrl !== tryOnResult.resultImageUrl)
+      );
+    } else {
+      triggerAutoSaveFeedback(tryOnResult.resultImageUrl, personImage);
+    }
   };
 
   const handleRestoreFromLookbook = (entry: LookbookEntry) => {
@@ -446,7 +490,7 @@ export default function StyleAIStudioPage() {
         mode: "live"
       }
     });
-    studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
+    studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
   const handleDeleteLookbookEntry = (id: string, e: React.MouseEvent) => {
@@ -463,6 +507,22 @@ export default function StyleAIStudioPage() {
 
   return (
     <div className="min-h-screen bg-neutral-950 text-neutral-100">
+      {/* Hidden inputs for inline pairing card quick-uploads */}
+      <input
+        ref={inlinePersonInputRef}
+        type="file"
+        accept="image/jpeg,image/png"
+        onChange={handlePersonUpload}
+        className="hidden"
+      />
+      <input
+        ref={inlineGarmentInputRef}
+        type="file"
+        accept="image/jpeg,image/png"
+        onChange={handleCustomGarmentUpload}
+        className="hidden"
+      />
+
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-neutral-800/80 bg-neutral-950/85 backdrop-blur-md">
         <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-4 sm:px-6">
@@ -487,7 +547,13 @@ export default function StyleAIStudioPage() {
                 My Closet: {customCloset.length}
               </span>
             )}
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-900 px-3 py-1 text-xs text-neutral-300">
+            <span
+              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition ${
+                justAutoSaved
+                  ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/20"
+                  : "border-neutral-800 bg-neutral-900 text-neutral-300"
+              }`}
+            >
               <Bookmark className="h-3.5 w-3.5 text-violet-400" />
               Lookbook: {lookbook.length}
             </span>
@@ -504,7 +570,7 @@ export default function StyleAIStudioPage() {
         )}
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
-          {/* Left Column: Person Upload / Sample Models + AI Stylist Agent */}
+          {/* Left Column: Model/Photo + AI Stylist Agent + Compact Saved Lookbook */}
           <div className="space-y-6 lg:col-span-4">
             {/* Step 1: Person Upload, 1-Click Sample Models & Consent */}
             <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5">
@@ -702,6 +768,73 @@ export default function StyleAIStudioPage() {
                 </div>
               )}
             </section>
+
+            {/* Compact Saved Lookbook in Left Column (under AI Stylist Agent) */}
+            {lookbook.length > 0 && (
+              <section className="rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4">
+                <div className="mb-3 flex items-center justify-between">
+                  <div className="flex items-center gap-1.5">
+                    <Bookmark className="h-3.5 w-3.5 text-violet-400" />
+                    <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-200">
+                      Saved Lookbook ({lookbook.length})
+                    </h2>
+                  </div>
+                  <span className="text-[11px] text-neutral-500">Auto-saved · click to open</span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2">
+                  {lookbook.map((entry) => {
+                    const isCurrentlyViewing =
+                      tryOnResult?.resultImageUrl === entry.resultImageUrl;
+                    return (
+                      <div
+                        key={entry.id}
+                        role="button"
+                        tabIndex={0}
+                        onClick={() => handleRestoreFromLookbook(entry)}
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleRestoreFromLookbook(entry);
+                          }
+                        }}
+                        title={`${entry.garment.name} (${entry.createdAt})`}
+                        className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-neutral-950 transition ${
+                          isCurrentlyViewing
+                            ? "border-violet-500 ring-2 ring-violet-500/40"
+                            : "border-neutral-800 hover:border-violet-500/60"
+                        }`}
+                      >
+                        <div className="relative aspect-[3/4] w-full overflow-hidden">
+                          <img
+                            src={entry.resultImageUrl}
+                            alt={entry.garment.name}
+                            className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
+                          />
+                          <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-1.5 py-1">
+                            <p className="truncate text-[10px] font-medium text-neutral-100">
+                              {entry.garment.name}
+                            </p>
+                          </div>
+                          <span className="absolute bottom-6 left-1.5 hidden items-center gap-0.5 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] text-violet-200 backdrop-blur-sm group-hover:inline-flex">
+                            <Eye className="h-2.5 w-2.5" />
+                            View
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={(e) => handleDeleteLookbookEntry(entry.id, e)}
+                          title="Remove from Lookbook"
+                          className="absolute top-1 right-1 rounded-full bg-black/70 p-1 text-neutral-300 opacity-0 backdrop-blur-sm transition group-hover:opacity-100 hover:bg-red-500/85 hover:text-white"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
 
           {/* Center/Right: Garment Catalog + Try-On Canvas */}
@@ -839,7 +972,7 @@ export default function StyleAIStudioPage() {
                         ? "Layered Look"
                         : personImage
                         ? "Your Photo"
-                        : "Select a Model"}
+                        : "Choose Model"}
                     </span>{" "}
                     + <span className="text-violet-300">{selectedGarment.name}</span>
                   </p>
@@ -861,18 +994,24 @@ export default function StyleAIStudioPage() {
                   {tryOnResult && (
                     <button
                       type="button"
-                      onClick={handleSaveToLookbook}
-                      disabled={isCurrentLookSaved}
+                      onClick={handleManualSaveToggle}
+                      title={
+                        isCurrentLookSaved
+                          ? "Auto-saved to Lookbook (click to remove)"
+                          : "Save to Lookbook"
+                      }
                       className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
                         isCurrentLookSaved
-                          ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300"
-                          : "border-neutral-700 bg-neutral-950 text-neutral-200 hover:border-violet-500"
+                          ? justAutoSaved
+                            ? "animate-pulse border-emerald-400 bg-emerald-500/20 text-emerald-200 shadow-md shadow-emerald-500/20"
+                            : "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:border-emerald-400"
+                          : "animate-pulse border-violet-500/60 bg-violet-500/15 text-violet-200 hover:border-violet-400"
                       }`}
                     >
                       {isCurrentLookSaved ? (
                         <>
                           <Check className="h-3.5 w-3.5 text-emerald-400" />
-                          Saved to Lookbook
+                          {justAutoSaved ? "Auto-Saved!" : "Saved"}
                         </>
                       ) : (
                         <>
@@ -926,16 +1065,32 @@ export default function StyleAIStudioPage() {
                 </div>
               ) : (
                 <div className="relative overflow-hidden rounded-2xl border border-neutral-800/90 bg-neutral-950/70 p-6">
-                  {personImage ? (
-                    <div className="mx-auto max-w-2xl">
-                      <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[1fr_auto_1fr]">
-                        {/* Left Card: High-Res Selected Model / Person */}
-                        <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/70 shadow-lg">
-                          <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
+                  <div className="mx-auto max-w-2xl">
+                    {/* Always-visible 2-Slot Pairing Canvas: [Model Slot] + [Garment Slot] */}
+                    <div className="grid grid-cols-1 items-center gap-4 sm:grid-cols-[1fr_auto_1fr]">
+                      {/* Left Slot: Model / Person (Empty interactive slot OR populated clickable card) */}
+                      <div className="relative overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/70 shadow-lg transition hover:border-violet-500/60">
+                        {personImage ? (
+                          <div
+                            role="button"
+                            tabIndex={0}
+                            onClick={() =>
+                              setOpenInlinePicker((prev) => (prev === "model" ? null : "model"))
+                            }
+                            onKeyDown={(e) => {
+                              if (e.key === "Enter" || e.key === " ") {
+                                e.preventDefault();
+                                setOpenInlinePicker((prev) =>
+                                  prev === "model" ? null : "model"
+                                );
+                              }
+                            }}
+                            className="group relative aspect-[3/4] w-full cursor-pointer overflow-hidden bg-neutral-950"
+                          >
                             <img
                               src={personImage}
                               alt="Selected person"
-                              className="h-full w-full object-cover object-top"
+                              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
                             />
                             <span className="absolute top-3 left-3 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-neutral-100 backdrop-blur-sm">
                               {selectedModelMeta
@@ -944,54 +1099,209 @@ export default function StyleAIStudioPage() {
                                 ? "Base · Layered Render"
                                 : "Your Photo"}
                             </span>
-                          </div>
-                        </div>
-
-                        {/* Center Plus Connector */}
-                        <div className="flex items-center justify-center">
-                          <div className="flex h-11 w-11 items-center justify-center rounded-full border border-violet-500/40 bg-gradient-to-br from-violet-600/30 to-fuchsia-600/30 text-violet-200 shadow-lg shadow-violet-500/20">
-                            <Plus className="h-5 w-5" />
-                          </div>
-                        </div>
-
-                        {/* Right Card: High-Res Selected Garment */}
-                        <div className="overflow-hidden rounded-2xl border border-violet-500/40 bg-neutral-900/70 shadow-lg">
-                          <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
-                            <img
-                              src={selectedGarment.imageUrl}
-                              alt={selectedGarment.name}
-                              className="h-full w-full object-cover object-center"
-                            />
-                            <span className="absolute top-3 left-3 rounded-full bg-violet-600/90 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
-                              Garment
+                            <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-violet-200 backdrop-blur-sm transition group-hover:bg-violet-600 group-hover:text-white">
+                              <RefreshCw className="h-3 w-3" />
+                              Swap
                             </span>
-                            <div className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent p-3">
-                              <p className="truncate text-xs font-semibold text-white">
-                                {selectedGarment.name}
-                              </p>
-                              <p className="truncate text-[11px] text-neutral-300">
-                                {selectedGarment.brand} &middot; {selectedGarment.color}
+                          </div>
+                        ) : (
+                          <div className="flex aspect-[3/4] w-full flex-col justify-between border border-dashed border-neutral-700/80 bg-neutral-950/80 p-4">
+                            <div className="text-center">
+                              <span className="inline-flex items-center gap-1 rounded-full border border-neutral-800 bg-neutral-900 px-2.5 py-1 text-[11px] font-medium text-neutral-300">
+                                <UserCheck className="h-3 w-3 text-violet-400" />
+                                Model Slot Empty
+                              </span>
+                              <p className="mt-2 text-xs text-neutral-400">
+                                Pick a model right here or upload your photo:
                               </p>
                             </div>
+
+                            <div className="grid grid-cols-2 gap-2 my-2">
+                              {SAMPLE_MODELS.map((model) => (
+                                <button
+                                  key={model.id}
+                                  type="button"
+                                  onClick={() => handleSelectSampleModel(model)}
+                                  className="group flex items-center gap-2 rounded-xl border border-neutral-800 bg-neutral-900/90 p-1.5 text-left transition hover:border-violet-500"
+                                >
+                                  <img
+                                    src={model.imageUrl}
+                                    alt={model.name}
+                                    className="h-10 w-8 shrink-0 rounded-lg object-cover object-top"
+                                  />
+                                  <span className="truncate text-xs font-medium text-neutral-200 group-hover:text-white">
+                                    {model.name}
+                                  </span>
+                                </button>
+                              ))}
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() => inlinePersonInputRef.current?.click()}
+                              className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-dashed border-neutral-700 bg-neutral-900/60 py-2.5 text-xs font-medium text-violet-300 transition hover:border-violet-500 hover:text-violet-200"
+                            >
+                              <Upload className="h-3.5 w-3.5" />
+                              Upload Photo
+                            </button>
                           </div>
+                        )}
+                      </div>
+
+                      {/* Center Plus Connector */}
+                      <div className="flex items-center justify-center">
+                        <div className="flex h-11 w-11 items-center justify-center rounded-full border border-violet-500/40 bg-gradient-to-br from-violet-600/30 to-fuchsia-600/30 text-violet-200 shadow-lg shadow-violet-500/20">
+                          <Plus className="h-5 w-5" />
                         </div>
                       </div>
 
-                      <p className="mt-5 text-center text-xs text-neutral-400">
-                        {tryOnLoading
-                          ? "Generating your high-resolution virtual try-on..."
-                          : "Pairing ready — click 'Run Virtual Try-On' above to combine these two in real time."}
-                      </p>
+                      {/* Right Slot: Always shows Selected Garment (clickable to quick-swap garment) */}
+                      <div className="relative overflow-hidden rounded-2xl border border-violet-500/40 bg-neutral-900/70 shadow-lg transition hover:border-violet-400">
+                        <div
+                          role="button"
+                          tabIndex={0}
+                          onClick={() =>
+                            setOpenInlinePicker((prev) =>
+                              prev === "garment" ? null : "garment"
+                            )
+                          }
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setOpenInlinePicker((prev) =>
+                                prev === "garment" ? null : "garment"
+                              );
+                            }
+                          }}
+                          className="group relative aspect-[3/4] w-full cursor-pointer overflow-hidden bg-neutral-950"
+                        >
+                          <img
+                            src={selectedGarment.imageUrl}
+                            alt={selectedGarment.name}
+                            className="h-full w-full object-cover object-center transition duration-300 group-hover:scale-[1.03]"
+                          />
+                          <span className="absolute top-3 left-3 rounded-full bg-violet-600/90 px-2.5 py-1 text-[11px] font-medium text-white backdrop-blur-sm">
+                            Garment
+                          </span>
+                          <span className="absolute top-3 right-3 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[11px] font-medium text-violet-200 backdrop-blur-sm transition group-hover:bg-violet-600 group-hover:text-white">
+                            <RefreshCw className="h-3 w-3" />
+                            Swap
+                          </span>
+                          <div className="absolute right-0 bottom-0 left-0 bg-gradient-to-t from-black/85 via-black/50 to-transparent p-3">
+                            <p className="truncate text-xs font-semibold text-white">
+                              {selectedGarment.name}
+                            </p>
+                            <p className="truncate text-[11px] text-neutral-300">
+                              {selectedGarment.brand} &middot; {selectedGarment.color}
+                            </p>
+                          </div>
+                        </div>
+                      </div>
                     </div>
-                  ) : (
-                    <div className="flex min-h-[340px] flex-col items-center justify-center py-8 text-center">
-                      <Sparkles className="mb-3 h-8 w-8 text-neutral-600" />
-                      <p className="text-sm font-medium text-neutral-300">
-                        Pick a 1-click sample model (`Maya`, `Liam`, `Clara`, `Arian`) or upload
-                        your photo on the left to preview the outfit pairing.
-                      </p>
-                    </div>
-                  )}
+
+                    {/* Inline Quick-Swap Popover Tray when clicking either pairing card */}
+                    {openInlinePicker === "model" && (
+                      <div className="mt-4 rounded-2xl border border-violet-500/30 bg-neutral-900/95 p-3.5 shadow-xl">
+                        <div className="mb-2.5 flex items-center justify-between">
+                          <span className="text-xs font-semibold text-neutral-200">
+                            Switch Model or Upload Photo
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setOpenInlinePicker(null)}
+                            className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+                          {SAMPLE_MODELS.map((model) => (
+                            <button
+                              key={model.id}
+                              type="button"
+                              onClick={() => handleSelectSampleModel(model)}
+                              className={`flex items-center gap-2 rounded-xl border p-1.5 text-left transition ${
+                                selectedSampleId === model.id
+                                  ? "border-violet-500 bg-violet-500/15"
+                                  : "border-neutral-800 bg-neutral-950 hover:border-neutral-700"
+                              }`}
+                            >
+                              <img
+                                src={model.imageUrl}
+                                alt={model.name}
+                                className="h-10 w-8 shrink-0 rounded-lg object-cover object-top"
+                              />
+                              <span className="truncate text-xs font-medium text-neutral-200">
+                                {model.name}
+                              </span>
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => inlinePersonInputRef.current?.click()}
+                            className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-neutral-700 bg-neutral-950 p-2 text-xs font-medium text-violet-300 hover:border-violet-500"
+                          >
+                            <Upload className="h-3.5 w-3.5" />
+                            Upload
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {openInlinePicker === "garment" && (
+                      <div className="mt-4 rounded-2xl border border-violet-500/30 bg-neutral-900/95 p-3.5 shadow-xl">
+                        <div className="mb-2.5 flex items-center justify-between">
+                          <span className="text-xs font-semibold text-neutral-200">
+                            Switch Garment or Add to Closet
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() => setOpenInlinePicker(null)}
+                            className="rounded-lg p-1 text-neutral-400 hover:bg-neutral-800 hover:text-white"
+                          >
+                            <X className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                          {garments.map((item) => (
+                            <button
+                              key={item.id}
+                              type="button"
+                              onClick={() => handleSelectGarment(item)}
+                              className={`flex items-center gap-2 rounded-xl border p-1.5 text-left transition ${
+                                selectedGarment.id === item.id
+                                  ? "border-violet-500 bg-violet-500/15"
+                                  : "border-neutral-800 bg-neutral-950 hover:border-neutral-700"
+                              }`}
+                            >
+                              <img
+                                src={item.imageUrl}
+                                alt={item.name}
+                                className="h-10 w-10 shrink-0 rounded-lg object-cover"
+                              />
+                              <span className="line-clamp-2 text-[11px] font-medium text-neutral-200">
+                                {item.name}
+                              </span>
+                            </button>
+                          ))}
+                          <button
+                            type="button"
+                            onClick={() => inlineGarmentInputRef.current?.click()}
+                            className="flex items-center justify-center gap-1.5 rounded-xl border border-dashed border-neutral-700 bg-neutral-950 p-2 text-xs font-medium text-violet-300 hover:border-violet-500"
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Upload
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    <p className="mt-5 text-center text-xs text-neutral-400">
+                      {personImage
+                        ? "Click either card above to swap model/garment, or hit 'Run Virtual Try-On' to render."
+                        : "Select a model inside the left card to complete your pairing."}
+                    </p>
+                  </div>
 
                   {/* Active Rendering Scrim over Pairing Preview */}
                   {tryOnLoading && (
@@ -1008,65 +1318,6 @@ export default function StyleAIStudioPage() {
             </section>
           </div>
         </div>
-
-        {/* Lookbook Gallery */}
-        {lookbook.length > 0 && (
-          <section className="mt-10 rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5">
-            <div className="mb-4 flex items-center justify-between">
-              <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
-                Saved Lookbook ({lookbook.length})
-              </h2>
-              <span className="text-xs text-neutral-400">
-                Click any saved look to reopen in comparison slider
-              </span>
-            </div>
-            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4">
-              {lookbook.map((entry) => (
-                <div
-                  key={entry.id}
-                  role="button"
-                  tabIndex={0}
-                  onClick={() => handleRestoreFromLookbook(entry)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      handleRestoreFromLookbook(entry);
-                    }
-                  }}
-                  className="group relative cursor-pointer overflow-hidden rounded-xl border border-neutral-800 bg-neutral-950 transition hover:border-violet-500/60"
-                >
-                  <div className="relative aspect-[3/4] w-full overflow-hidden">
-                    <img
-                      src={entry.resultImageUrl}
-                      alt={entry.garment.name}
-                      className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
-                    />
-                    <span className="absolute bottom-2 left-2 inline-flex items-center gap-1 rounded-full bg-black/75 px-2.5 py-1 text-[10px] font-medium text-neutral-200 backdrop-blur-sm">
-                      <Eye className="h-3 w-3 text-violet-400" />
-                      Compare
-                    </span>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => handleDeleteLookbookEntry(entry.id, e)}
-                    title="Remove from Lookbook"
-                    className="absolute top-2 right-2 rounded-full bg-black/75 p-1.5 text-neutral-300 backdrop-blur-sm transition hover:bg-red-500/85 hover:text-white"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                  <div className="p-3">
-                    <p className="truncate text-xs font-semibold text-white">
-                      {entry.garment.name}
-                    </p>
-                    <p className="truncate text-[11px] text-neutral-400">
-                      {entry.occasion} &middot; {entry.createdAt}
-                    </p>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
-        )}
       </main>
     </div>
   );
