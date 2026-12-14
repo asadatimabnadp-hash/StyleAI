@@ -1,6 +1,18 @@
 import crypto from "crypto";
-import { Clothsy, ImageSource, MAX_IMAGE_BYTES, friendlyMessage } from "clothsy-ai";
+import { Clothsy, ClothsyError, ImageSource, MAX_IMAGE_BYTES, friendlyMessage } from "clothsy-ai";
 import { TryOnRequest, TryOnResponse } from "@/types/fashion";
+
+export class TryOnServiceError extends Error {
+  status: number;
+  code?: string;
+
+  constructor(message: string, status = 500, code?: string) {
+    super(message);
+    this.name = "TryOnServiceError";
+    this.status = status;
+    this.code = code;
+  }
+}
 
 interface CachedTryOn {
   resultImageUrl: string;
@@ -166,6 +178,49 @@ export async function runVirtualTryOn(request: TryOnRequest): Promise<TryOnRespo
       remainingCredits
     };
   } catch (err) {
-    throw new Error(friendlyMessage(err));
+    if (err instanceof ClothsyError) {
+      console.error("[Clothsy] runVirtualTryOn failed:", {
+        status: err.status,
+        code: err.code,
+        message: err.message
+      });
+
+      const genericFriendly = "Virtual try-on isn't available right now. Please try again later.";
+      const mappedFriendly = friendlyMessage(err);
+
+      if (err.code === "INSUFFICIENT_CREDITS" || err.status === 402) {
+        throw new TryOnServiceError(
+          "Your Clothsy API credits have run out. Add credits or switch to another account to continue rendering.",
+          402,
+          err.code
+        );
+      }
+
+      if (err.code === "GARMENT_REJECTED") {
+        throw new TryOnServiceError(
+          "This garment could not be processed by Clothsy AI's garment/content filter (GARMENT_REJECTED). Please try another piece.",
+          422,
+          err.code
+        );
+      }
+
+      if (mappedFriendly && mappedFriendly !== genericFriendly) {
+        throw new TryOnServiceError(mappedFriendly, err.status || 400, err.code);
+      }
+
+      const detail = err.message?.trim();
+      const rawStatus = err.status ?? 500;
+      const status = rawStatus >= 400 && rawStatus < 500 ? rawStatus : 500;
+      throw new TryOnServiceError(
+        detail
+          ? `Clothsy AI could not render this pairing (${err.code || status}): ${detail}`
+          : genericFriendly,
+        status,
+        err.code
+      );
+    }
+
+    console.error("[Clothsy] unexpected try-on error:", err);
+    throw new TryOnServiceError(friendlyMessage(err), 500);
   }
 }

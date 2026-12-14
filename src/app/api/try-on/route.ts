@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getClothsyRemainingCredits, runVirtualTryOn } from "@/lib/clothsy";
+import { getClothsyRemainingCredits, runVirtualTryOn, TryOnServiceError } from "@/lib/clothsy";
 import { TryOnRequest } from "@/types/fashion";
 
 export const maxDuration = 60;
@@ -57,6 +57,9 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json(result);
   } catch (error) {
+    if (error instanceof TryOnServiceError) {
+      return NextResponse.json({ error: error.message, code: error.code }, { status: error.status });
+    }
     const message = error instanceof Error ? error.message : "Virtual try-on failed.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
