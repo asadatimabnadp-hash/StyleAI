@@ -1,14 +1,40 @@
+import crypto from "crypto";
 import { GoogleGenAI } from "@google/genai";
 import { StylistRecommendation, StylistRequest } from "@/types/fashion";
 
-function buildFallbackRecommendation(request: StylistRequest): StylistRecommendation {
-  const lowerOccasion = `${request.occasion} ${request.weather} ${request.styleVibe}`.toLowerCase();
+interface CachedStylistEntry {
+  recommendation: Omit<StylistRecommendation, "cached" | "latencyMs">;
+  expiresAt: number;
+}
+
+const STYLIST_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours
+const stylistCache = new Map<string, CachedStylistEntry>();
+
+function buildStylistCacheKey(request: StylistRequest): string {
+  const garmentFingerprint = request.garments
+    .map((g) => `${g.id}:${g.name}:${g.category}:${g.color}`)
+    .sort()
+    .join("|");
+  const raw = `${request.occasion.trim().toLowerCase()}||${request.weather
+    .trim()
+    .toLowerCase()}||${request.styleVibe.trim().toLowerCase()}||${garmentFingerprint}`;
+  return crypto.createHash("sha256").update(raw).digest("hex");
+}
+
+function buildFallbackRecommendation(
+  request: StylistRequest,
+  latencyMs: number
+): StylistRecommendation {
+  const lowerContext = `${request.occasion} ${request.weather} ${request.styleVibe}`.toLowerCase();
   const scored = request.garments.map((item) => {
     let score = 0;
     for (const tag of item.tags) {
-      if (lowerOccasion.includes(tag.toLowerCase())) {
+      if (lowerContext.includes(tag.toLowerCase())) {
         score += 2;
       }
+    }
+    if (lowerContext.includes(item.category.toLowerCase())) {
+      score += 1;
     }
     return { item, score };
   });
@@ -22,19 +48,35 @@ function buildFallbackRecommendation(request: StylistRequest): StylistRecommenda
     reasoning:
       "Selected pieces balance silhouette structure with weather-appropriate layering so you stay comfortable and sharp.",
     colorHarmony: "Neutral-forward palette with high-contrast anchor tones for effortless pairing.",
-    fitAdvice: "Keep the outer layer slightly relaxed over a clean base to maintain sharp proportions.",
+    fitAdvice: "True-to-size shoulder structure; keep the outer layer slightly relaxed over a clean base.",
+    returnRiskNote:
+      "Low return risk — structured tailoring holds drape predictably across body frames; verify sleeve length in virtual try-on.",
     wardrobeGapTip: "A structured leather Chelsea boot or minimalist sneaker will tie this look together.",
     confidenceScore: 91,
-    source: "fallback"
+    source: "fallback",
+    cached: false,
+    latencyMs
   };
 }
 
 export async function generateOutfitRecommendation(
   request: StylistRequest
 ): Promise<StylistRecommendation> {
+  const startedAt = Date.now();
+  const cacheKey = buildStylistCacheKey(request);
+  const cachedEntry = stylistCache.get(cacheKey);
+
+  if (cachedEntry && cachedEntry.expiresAt > Date.now()) {
+    return {
+      ...cachedEntry.recommendation,
+      cached: true,
+      latencyMs: Date.now() - startedAt
+    };
+  }
+
   const apiKey = process.env.GEMINI_API_KEY?.trim();
   if (!apiKey) {
-    return buildFallbackRecommendation(request);
+    return buildFallbackRecommendation(request, Date.now() - startedAt);
   }
 
   try {
@@ -48,7 +90,7 @@ export async function generateOutfitRecommendation(
       tags: g.tags
     }));
 
-    const prompt = `You are an expert luxury fashion stylist. Given the user's context and available garments, recommend the best 1 to 2 garments to try on.
+    const prompt = `You are an expert luxury fashion stylist and e-commerce fit specialist. Given the user's context and available garments, recommend the best 1 to 2 garments to virtually try on.
 Context:
 - Occasion: ${request.occasion}
 - Weather: ${request.weather}
@@ -63,7 +105,8 @@ Return ONLY valid JSON matching this exact schema:
   "selectedGarmentIds": ["id1"],
   "reasoning": "2-sentence explanation of why these pieces work for the occasion and weather",
   "colorHarmony": "1-sentence color palette note",
-  "fitAdvice": "1-sentence styling/fit tip",
+  "fitAdvice": "1-sentence sizing and silhouette proportion tip",
+  "returnRiskNote": "1-sentence buyer confidence & return-risk assessment (what to inspect in virtual try-on such as shoulder drape, hem length, or layering room)",
   "wardrobeGapTip": "1-sentence suggestion for one missing accessory or piece",
   "confidenceScore": 94
 }`;
@@ -78,15 +121,33 @@ Return ONLY valid JSON matching this exact schema:
 
     const rawText = response.text?.trim();
     if (!rawText) {
-      return buildFallbackRecommendation(request);
+      return buildFallbackRecommendation(request, Date.now() - startedAt);
     }
 
-    const parsed = JSON.parse(rawText) as Omit<StylistRecommendation, "source">;
-    return {
+    const parsed = JSON.parse(rawText) as Omit<
+      StylistRecommendation,
+      "source" | "cached" | "latencyMs"
+    >;
+
+    const baseRecommendation: Omit<StylistRecommendation, "cached" | "latencyMs"> = {
       ...parsed,
+      returnRiskNote:
+        parsed.returnRiskNote ||
+        "Inspect shoulder seam alignment and torso drape in the virtual try-on slider to confirm your ideal fit.",
       source: "gemini"
     };
+
+    stylistCache.set(cacheKey, {
+      recommendation: baseRecommendation,
+      expiresAt: Date.now() + STYLIST_TTL_MS
+    });
+
+    return {
+      ...baseRecommendation,
+      cached: false,
+      latencyMs: Date.now() - startedAt
+    };
   } catch {
-    return buildFallbackRecommendation(request);
+    return buildFallbackRecommendation(request, Date.now() - startedAt);
   }
 }
