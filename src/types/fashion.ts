@@ -20,22 +20,34 @@ export interface StylistRequest {
   garments: GarmentItem[];
 }
 
+export interface SampleModel {
+  id: string;
+  name: string;
+  vibe: string;
+  imageUrl: string;
+}
+
 export interface StylistRecommendation {
   headline: string;
   selectedGarmentIds: string[];
   reasoning: string;
   colorHarmony: string;
   fitAdvice: string;
+  returnRiskNote: string;
   wardrobeGapTip: string;
   confidenceScore: number;
   source: "gemini" | "fallback";
+  cached?: boolean;
+  latencyMs?: number;
 }
 
 export interface TryOnRequest {
-  personImageBase64: string;
+  personImageUrl?: string;
+  personImageBase64?: string;
   garmentImageUrl?: string;
   garmentImageBase64?: string;
   garmentId?: string;
+  garmentTitle?: string;
   consentConfirmed: boolean;
 }
 
@@ -45,6 +57,7 @@ export interface TryOnResponse {
   latencyMs: number;
   cached: boolean;
   mode: "live" | "demo";
+  remainingCredits?: number;
 }
 
 export interface LookbookEntry {

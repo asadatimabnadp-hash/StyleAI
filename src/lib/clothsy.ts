@@ -1,103 +1,90 @@
 import crypto from "crypto";
+import { Clothsy, ImageSource, MAX_IMAGE_BYTES, friendlyMessage } from "clothsy-ai";
 import { TryOnRequest, TryOnResponse } from "@/types/fashion";
-
-const DEFAULT_BASE_URL = "https://api.clothsyai.fabricvton.com/api/v1";
 
 interface CachedTryOn {
   resultImageUrl: string;
   jobId: string;
-  createdAt: number;
+  expiresAt: number;
 }
 
+interface CachedUploadedImage {
+  imageId: string;
+  expiresAt: number;
+}
+
+const TRYON_TTL_MS = 23 * 60 * 60 * 1000; // 23h (Clothsy result URLs expire in 24h)
 const tryOnCache = new Map<string, CachedTryOn>();
+const uploadedImageCache = new Map<string, CachedUploadedImage>();
+
+function sha256Hex(input: string): string {
+  return crypto.createHash("sha256").update(input).digest("hex");
+}
 
 function buildCacheKey(request: TryOnRequest): string {
-  const hash = crypto.createHash("sha256");
-  hash.update(request.personImageBase64.slice(0, 4096));
-  hash.update(request.garmentImageUrl ?? request.garmentImageBase64?.slice(0, 4096) ?? "");
-  return hash.digest("hex");
+  const personToken = request.personImageUrl ?? request.personImageBase64 ?? "";
+  const garmentToken = request.garmentImageUrl ?? request.garmentImageBase64 ?? "";
+  return sha256Hex(`${personToken}|${garmentToken}`);
 }
 
-function base64ToBlob(dataUrl: string): { blob: Blob; filename: string } {
-  const matches = dataUrl.match(/^data:(image\/\w+);base64,(.+)$/);
-  const mimeType = matches?.[1] ?? "image/jpeg";
+function dataUrlToBlob(dataUrl: string): { blob: Blob; filename: string; contentType: "image/jpeg" | "image/png" } {
+  const matches = dataUrl.match(/^data:(image\/[a-zA-Z0-9.+-]+);base64,(.+)$/);
+  const rawMime = matches?.[1]?.toLowerCase() ?? "image/jpeg";
+  const contentType: "image/jpeg" | "image/png" =
+    rawMime === "image/png" ? "image/png" : "image/jpeg";
   const base64Data = matches?.[2] ?? dataUrl;
   const buffer = Buffer.from(base64Data, "base64");
-  const ext = mimeType.split("/")[1] ?? "jpg";
+
+  if (buffer.byteLength > MAX_IMAGE_BYTES) {
+    throw new Error("Uploaded image exceeds Clothsy's 4 MB maximum file size.");
+  }
+
+  const ext = contentType === "image/png" ? "png" : "jpg";
   return {
-    blob: new Blob([buffer], { type: mimeType }),
-    filename: `upload.${ext}`
+    blob: new Blob([buffer], { type: contentType }),
+    filename: `photo.${ext}`,
+    contentType
   };
 }
 
-async function uploadImageToClothsy(
-  baseUrl: string,
-  apiKey: string,
-  dataUrlOrBuffer: string
-): Promise<string> {
-  const { blob, filename } = base64ToBlob(dataUrlOrBuffer);
-  const formData = new FormData();
-  formData.append("file", blob, filename);
+async function resolveImageSource(
+  client: Clothsy,
+  url?: string,
+  base64?: string
+): Promise<ImageSource> {
+  if (url && url.startsWith("https://")) {
+    return { url };
+  }
 
-  const response = await fetch(`${baseUrl}/upload-image`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`
-    },
-    body: formData
+  if (!base64) {
+    throw new Error("A valid HTTPS image URL or uploaded JPEG/PNG image is required.");
+  }
+
+  const imgHash = sha256Hex(base64);
+  const cachedUpload = uploadedImageCache.get(imgHash);
+  if (cachedUpload && cachedUpload.expiresAt > Date.now()) {
+    return { imageId: cachedUpload.imageId };
+  }
+
+  const { blob, filename, contentType } = dataUrlToBlob(base64);
+  const uploaded = await client.images.upload(blob, { filename, contentType });
+  const expiresAtMs = Date.parse(uploaded.expiresAt);
+
+  uploadedImageCache.set(imgHash, {
+    imageId: uploaded.id,
+    expiresAt: Number.isFinite(expiresAtMs) ? expiresAtMs - 60_000 : Date.now() + TRYON_TTL_MS
   });
 
-  if (!response.ok) {
-    const errorText = await response.text();
-    throw new Error(`Clothsy upload-image failed (${response.status}): ${errorText}`);
-  }
-
-  const data = (await response.json()) as { url?: string; image_url?: string; id?: string };
-  const resolvedUrl = data.url ?? data.image_url;
-  if (!resolvedUrl) {
-    throw new Error("Clothsy upload-image did not return an image URL.");
-  }
-  return resolvedUrl;
+  return { imageId: uploaded.id };
 }
 
-async function pollTryOnResult(
-  baseUrl: string,
-  apiKey: string,
-  jobId: string,
-  maxAttempts = 15
-): Promise<string> {
-  for (let attempt = 0; attempt < maxAttempts; attempt++) {
-    const response = await fetch(`${baseUrl}/get-try-on?id=${encodeURIComponent(jobId)}`, {
-      method: "GET",
-      headers: {
-        Authorization: `Bearer ${apiKey}`
-      }
-    });
+export async function getClothsyRemainingCredits(): Promise<number | null> {
+  const apiKey = process.env.CLOTHSY_API_KEY?.trim();
+  if (!apiKey) return null;
 
-    if (!response.ok) {
-      throw new Error(`Clothsy get-try-on failed (${response.status})`);
-    }
-
-    const data = (await response.json()) as {
-      status?: string;
-      result_url?: string;
-      output_url?: string;
-      image_url?: string;
-    };
-
-    const resultUrl = data.result_url ?? data.output_url ?? data.image_url;
-    if (resultUrl && (data.status === "completed" || data.status === "succeeded" || !data.status)) {
-      return resultUrl;
-    }
-
-    if (data.status === "failed" || data.status === "error") {
-      throw new Error("Clothsy try-on generation failed.");
-    }
-
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-  }
-
-  throw new Error("Clothsy try-on timed out while polling.");
+  const baseUrl = process.env.CLOTHSY_API_BASE_URL?.trim() || undefined;
+  const client = new Clothsy({ apiKey, baseUrl });
+  return client.account.credits();
 }
 
 export async function runVirtualTryOn(request: TryOnRequest): Promise<TryOnResponse> {
@@ -105,7 +92,7 @@ export async function runVirtualTryOn(request: TryOnRequest): Promise<TryOnRespo
   const cacheKey = buildCacheKey(request);
   const cached = tryOnCache.get(cacheKey);
 
-  if (cached) {
+  if (cached && cached.expiresAt > Date.now()) {
     return {
       resultImageUrl: cached.resultImageUrl,
       jobId: cached.jobId,
@@ -116,11 +103,12 @@ export async function runVirtualTryOn(request: TryOnRequest): Promise<TryOnRespo
   }
 
   const apiKey = process.env.CLOTHSY_API_KEY?.trim();
-  const baseUrl = (process.env.CLOTHSY_API_BASE_URL ?? DEFAULT_BASE_URL).replace(/\/$/, "");
+  const baseUrl = process.env.CLOTHSY_API_BASE_URL?.trim() || undefined;
 
   if (!apiKey) {
     await new Promise((resolve) => setTimeout(resolve, 650));
-    const demoUrl = request.garmentImageUrl ?? request.personImageBase64;
+    const demoUrl =
+      request.garmentImageUrl ?? request.personImageUrl ?? request.personImageBase64 ?? "";
     return {
       resultImageUrl: demoUrl,
       jobId: `demo-${cacheKey.slice(0, 10)}`,
@@ -130,57 +118,54 @@ export async function runVirtualTryOn(request: TryOnRequest): Promise<TryOnRespo
     };
   }
 
-  const personUrl = await uploadImageToClothsy(baseUrl, apiKey, request.personImageBase64);
-  const garmentUrl = request.garmentImageBase64
-    ? await uploadImageToClothsy(baseUrl, apiKey, request.garmentImageBase64)
-    : request.garmentImageUrl;
+  const client = new Clothsy({ apiKey, baseUrl });
 
-  if (!garmentUrl) {
-    throw new Error("A garment image URL or upload is required.");
+  try {
+    const person = await resolveImageSource(
+      client,
+      request.personImageUrl,
+      request.personImageBase64
+    );
+    const garment = await resolveImageSource(
+      client,
+      request.garmentImageUrl,
+      request.garmentImageBase64
+    );
+
+    // Deterministic idempotency key prevents double-charging credits on network retries
+    const idempotencyKey = `styleai_${cacheKey.slice(0, 48)}`;
+    const title = request.garmentTitle ? request.garmentTitle.slice(0, 120) : undefined;
+
+    const completed = await client.tryons.run({
+      person,
+      garment,
+      consent: true,
+      idempotencyKey,
+      title
+    });
+
+    tryOnCache.set(cacheKey, {
+      resultImageUrl: completed.resultUrl,
+      jobId: completed.id,
+      expiresAt: Date.now() + TRYON_TTL_MS
+    });
+
+    let remainingCredits: number | undefined;
+    try {
+      remainingCredits = await client.account.credits();
+    } catch {
+      // Non-blocking telemetry
+    }
+
+    return {
+      resultImageUrl: completed.resultUrl,
+      jobId: completed.id,
+      latencyMs: Date.now() - startedAt,
+      cached: false,
+      mode: "live",
+      remainingCredits
+    };
+  } catch (err) {
+    throw new Error(friendlyMessage(err));
   }
-
-  const createResponse = await fetch(`${baseUrl}/create-try-on`, {
-    method: "POST",
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      "Content-Type": "application/json"
-    },
-    body: JSON.stringify({
-      person_image_url: personUrl,
-      garment_image_url: garmentUrl
-    })
-  });
-
-  if (!createResponse.ok) {
-    const errorText = await createResponse.text();
-    throw new Error(`Clothsy create-try-on failed (${createResponse.status}): ${errorText}`);
-  }
-
-  const createData = (await createResponse.json()) as {
-    id?: string;
-    job_id?: string;
-    result_url?: string;
-    output_url?: string;
-  };
-
-  let resultImageUrl = createData.result_url ?? createData.output_url;
-  const jobId = createData.id ?? createData.job_id ?? `job-${cacheKey.slice(0, 8)}`;
-
-  if (!resultImageUrl) {
-    resultImageUrl = await pollTryOnResult(baseUrl, apiKey, jobId);
-  }
-
-  tryOnCache.set(cacheKey, {
-    resultImageUrl,
-    jobId,
-    createdAt: Date.now()
-  });
-
-  return {
-    resultImageUrl,
-    jobId,
-    latencyMs: Date.now() - startedAt,
-    cached: false,
-    mode: "live"
-  };
 }
