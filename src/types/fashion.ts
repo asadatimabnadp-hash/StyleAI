@@ -5,7 +5,8 @@ export type GarmentCategory =
   | "tailoring"
   | "streetwear"
   | "dresses"
-  | "bottoms";
+  | "bottoms"
+  | "loungewear";
 
 export interface GarmentItem {
   id: string;

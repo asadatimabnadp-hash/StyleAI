@@ -494,5 +494,85 @@ export const CURATED_CATALOG: GarmentItem[] = [
       "https://images.unsplash.com/photo-1582552938357-32b906df40cb?auto=format&fit=crop&w=800&q=80",
     tags: ["streetwear", "skate", "weekend", "casual", "concert"],
     description: "Relaxed-taper vintage light-wash denim with subtle knee distressing."
+  },
+
+  // --- LOUNGEWEAR & INTIMATES ---
+  {
+    id: "garment-ribbed-white-bralette-set",
+    name: "Sculpted White Sports Bralette & Teal Leggings",
+    brand: "Aura Studio",
+    category: "loungewear",
+    color: "Chalk White & Teal",
+    season: "All-Season",
+    price: 98,
+    imageUrl:
+      "https://images.unsplash.com/photo-1538805060514-97d9cc17730c?auto=format&fit=crop&w=800&q=80",
+    tags: ["loungewear", "activewear", "fitted", "summer", "casual", "studio"],
+    description: "Seamless ribbed white racerback sports bra paired with high-waist sculpted leggings."
+  },
+  {
+    id: "garment-noir-lounge-bralette",
+    name: "Studio Noir Cropped Bralette & High-Waist Set",
+    brand: "Aura Studio",
+    category: "loungewear",
+    color: "Matte Black",
+    season: "All-Season",
+    price: 92,
+    imageUrl:
+      "https://images.unsplash.com/photo-1548690312-e3b507d8c110?auto=format&fit=crop&w=800&q=80",
+    tags: ["loungewear", "intimates", "minimalist", "fitted", "studio"],
+    description: "Soft-touch matte black scoop-neck bralette top with matching high-rise lounge bottoms."
+  },
+  {
+    id: "garment-athletic-noir-two-piece",
+    name: "Seamless Noir Lounge Bra & Shorts Set",
+    brand: "Aura Studio",
+    category: "loungewear",
+    color: "Jet Black",
+    season: "Spring / Summer",
+    price: 86,
+    imageUrl:
+      "https://images.unsplash.com/photo-1594381898411-846e7d193883?auto=format&fit=crop&w=800&q=80",
+    tags: ["loungewear", "activewear", "summer", "fitted", "minimalist"],
+    description: "Breathable stretch-knit scoop-neck lounge bra and high-waisted fitted shorts."
+  },
+  {
+    id: "garment-sheer-mesh-lounge-top",
+    name: "Sheer Chiffon Evening Lounge Blouse",
+    brand: "Lumiere",
+    category: "loungewear",
+    color: "Sheer Onyx",
+    season: "All-Season",
+    price: 124,
+    imageUrl:
+      "https://images.unsplash.com/photo-1524504388940-b1c1722653e1?auto=format&fit=crop&w=800&q=80",
+    tags: ["intimates", "evening", "sheer", "nightlife", "editorial"],
+    description: "Lightweight semi-sheer black mesh lounge blouse with delicate tonal layering."
+  },
+  {
+    id: "garment-bardot-crop-lounge",
+    name: "Off-Shoulder Bardot Ribbed Crop Top",
+    brand: "Sora Essentials",
+    category: "loungewear",
+    color: "Ivory White",
+    season: "Spring / Summer",
+    price: 78,
+    imageUrl:
+      "https://images.unsplash.com/photo-1509631179647-0177331693ae?auto=format&fit=crop&w=800&q=80",
+    tags: ["loungewear", "summer", "nightlife", "fitted", "chic"],
+    description: "Form-fitting off-shoulder cropped knit top designed for warm-weather styling."
+  },
+  {
+    id: "garment-saffron-cropped-lounge-set",
+    name: "Saffron Cropped Lounge Hoodie & Joggers",
+    brand: "Kuro Utility",
+    category: "loungewear",
+    color: "Sunburst Saffron",
+    season: "All-Season",
+    price: 145,
+    imageUrl:
+      "https://images.unsplash.com/photo-1515886657613-9f3515b0c78f?auto=format&fit=crop&w=800&q=80",
+    tags: ["loungewear", "streetwear", "cozy", "weekend", "travel"],
+    description: "Plush cropped fleece loungewear hoodie and relaxed drawstring sweatpants set."
   }
 ];

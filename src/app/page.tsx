@@ -1396,6 +1396,7 @@ export default function StyleAIStudioPage() {
                       "streetwear",
                       "dresses",
                       "bottoms",
+                      "loungewear",
                       "closet"
                     ] as const
                   ).map((cat) => (
