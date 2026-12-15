@@ -1000,22 +1000,24 @@ export default function StyleAIStudioPage() {
             <button
               type="button"
               onClick={() => setIncognitoMode((prev) => !prev)}
+              aria-label={incognitoMode ? "Zero-Trace Incognito ON" : "Incognito Mode"}
               title="Zero-Trace Incognito: renders stay in RAM only and never save to browser storage"
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition sm:px-3 ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1.5 text-xs font-medium transition sm:px-3 sm:py-1 ${
                 incognitoMode
                   ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/20"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-700 hover:text-white"
               }`}
             >
               <EyeOff className={`h-3.5 w-3.5 ${incognitoMode ? "text-emerald-400" : "text-neutral-400"}`} />
-              <span>{incognitoMode ? "Zero-Trace" : "Incognito"}</span>
+              <span className="hidden sm:inline">{incognitoMode ? "Zero-Trace" : "Incognito"}</span>
             </button>
 
             <button
               type="button"
               onClick={handlePurgePrivacySession}
+              aria-label="Purge session data"
               title="Purge uploaded photos, lookbook, and local cache immediately"
-              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition sm:px-3 ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2 py-1.5 text-xs font-medium transition sm:px-3 sm:py-1 ${
                 purgeNotice
                   ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200"
