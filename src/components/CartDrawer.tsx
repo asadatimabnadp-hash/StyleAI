@@ -13,15 +13,19 @@ import {
   ArrowRight,
   Tag
 } from "lucide-react";
-import { CartItem } from "@/types/fashion";
+import { CartItem, GarmentSize } from "@/types/fashion";
+
+const SIZES: GarmentSize[] = ["XS", "S", "M", "L", "XL"];
 
 interface CartPopoverProps {
   isOpen: boolean;
   onClose: () => void;
   items: CartItem[];
   onUpdateQuantity: (id: string, delta: number) => void;
+  onUpdateSize: (id: string, size: GarmentSize) => void;
   onRemoveItem: (id: string) => void;
   onClearCart: () => void;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
 }
 
 export function CartDrawer({
@@ -29,8 +33,10 @@ export function CartDrawer({
   onClose,
   items,
   onUpdateQuantity,
+  onUpdateSize,
   onRemoveItem,
-  onClearCart
+  onClearCart,
+  triggerRef
 }: CartPopoverProps) {
   const [checkoutDone, setCheckoutDone] = useState(false);
   const [orderCode, setOrderCode] = useState("");
@@ -39,7 +45,11 @@ export function CartDrawer({
   useEffect(() => {
     if (!isOpen) return;
     const handleClickOutside = (event: MouseEvent) => {
-      if (popoverRef.current && !popoverRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (triggerRef?.current && triggerRef.current.contains(target)) {
+        return;
+      }
+      if (popoverRef.current && !popoverRef.current.contains(target)) {
         setCheckoutDone(false);
         onClose();
       }
@@ -56,7 +66,7 @@ export function CartDrawer({
       document.removeEventListener("mousedown", handleClickOutside);
       document.removeEventListener("keydown", handleEsc);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, triggerRef]);
 
   if (!isOpen) return null;
 
@@ -87,7 +97,7 @@ export function CartDrawer({
   return (
     <div
       ref={popoverRef}
-      className="absolute top-full right-0 z-50 mt-2.5 w-[350px] sm:w-[390px] overflow-hidden rounded-2xl border border-violet-500/35 bg-neutral-950/95 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85),0_0_28px_-6px_rgba(139,92,246,0.3)] backdrop-blur-xl animate-fade-slide-up"
+      className="absolute top-full right-0 z-50 mt-2.5 w-[min(350px,calc(100vw-24px))] sm:w-[390px] overflow-hidden rounded-2xl border border-violet-500/35 bg-neutral-950/95 shadow-[0_24px_60px_-12px_rgba(0,0,0,0.85),0_0_28px_-6px_rgba(139,92,246,0.3)] backdrop-blur-xl animate-fade-slide-up"
     >
       {/* Top Glow Bar */}
       <div className="h-0.5 w-full bg-gradient-to-r from-violet-500 via-fuchsia-500 to-emerald-400" />
@@ -183,7 +193,21 @@ export function CartDrawer({
                           {item.garment.name}
                         </p>
                         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] text-neutral-400">
-                          <span>Size {item.size}</span>
+                          <label className="inline-flex items-center gap-1">
+                            <span>Size</span>
+                            <select
+                              aria-label={`Size for ${item.garment.name}`}
+                              value={item.size}
+                              onChange={(e) => onUpdateSize(item.id, e.target.value as GarmentSize)}
+                              className="rounded border border-neutral-700 bg-neutral-950 px-1 py-0.5 text-[10px] font-medium text-neutral-200 focus:border-violet-500 focus:outline-none"
+                            >
+                              {SIZES.map((s) => (
+                                <option key={s} value={s}>
+                                  {s}
+                                </option>
+                              ))}
+                            </select>
+                          </label>
                           {item.aiDiscountApplied && (
                             <span className="inline-flex items-center gap-0.5 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300 border border-emerald-500/30">
                               <Tag className="h-2.5 w-2.5" />

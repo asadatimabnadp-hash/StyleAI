@@ -264,6 +264,7 @@ export default function StyleAIStudioPage() {
   const inlinePersonInputRef = useRef<HTMLInputElement | null>(null);
   const inlineGarmentInputRef = useRef<HTMLInputElement | null>(null);
   const modelCarouselRef = useRef<HTMLDivElement | null>(null);
+  const cartButtonRef = useRef<HTMLButtonElement | null>(null);
   const isDraggingModelsRef = useRef(false);
   const dragStartXRef = useRef(0);
   const dragStartScrollRef = useRef(0);
@@ -281,6 +282,7 @@ export default function StyleAIStudioPage() {
   const [exifStripped, setExifStripped] = useState(false);
   const [incognitoMode, setIncognitoMode] = useState(false);
   const [purgeNotice, setPurgeNotice] = useState(false);
+  const [brokenLookbookIds, setBrokenLookbookIds] = useState<Record<string, boolean>>({});
 
   const customCloset = useSyncExternalStore(
     subscribeStorage,
@@ -729,6 +731,28 @@ export default function StyleAIStudioPage() {
     writeCartStorage(updated);
   };
 
+  const handleUpdateBagSize = (lineId: string, newSize: GarmentSize) => {
+    const target = cart.find((item) => item.id === lineId);
+    if (!target || target.size === newSize) return;
+    const newLineId = `${target.garment.id}-${newSize}`;
+    const duplicate = cart.find((item) => item.id === newLineId && item.id !== lineId);
+    if (duplicate) {
+      const merged = cart
+        .filter((item) => item.id !== lineId)
+        .map((item) =>
+          item.id === newLineId
+            ? { ...item, quantity: item.quantity + target.quantity }
+            : item
+        );
+      writeCartStorage(merged);
+      return;
+    }
+    const updated = cart.map((item) =>
+      item.id === lineId ? { ...item, id: newLineId, size: newSize } : item
+    );
+    writeCartStorage(updated);
+  };
+
   const handleRemoveBagItem = (lineId: string) => {
     writeCartStorage(cart.filter((item) => item.id !== lineId));
   };
@@ -912,14 +936,14 @@ export default function StyleAIStudioPage() {
 
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-neutral-800/80 bg-neutral-950/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-lg shadow-violet-500/25 transition-transform duration-300 hover:scale-105">
-              <Sparkles className="h-5 w-5" />
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-lg shadow-violet-500/25 transition-transform duration-300 hover:scale-105 sm:h-10 sm:w-10">
+              <Sparkles className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold tracking-tight text-white">
+                <h1 className="whitespace-nowrap text-base font-semibold tracking-tight text-white sm:text-lg">
                   StyleAI Studio
                 </h1>
                 <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-300">
@@ -927,7 +951,7 @@ export default function StyleAIStudioPage() {
                   Live AI Agents
                 </span>
               </div>
-              <p className="text-xs text-neutral-400">
+              <p className="hidden text-xs text-neutral-400 sm:block">
                 Agentic AI Stylist &amp; Clothsy Virtual Try-On
               </p>
             </div>
@@ -935,7 +959,7 @@ export default function StyleAIStudioPage() {
 
           {/* Interactive 4-Step Progress Pill + Counters */}
           <div className="flex items-center gap-3">
-            <div className="hidden md:flex items-center gap-1.5 rounded-full border border-neutral-800/90 bg-neutral-900/75 px-3 py-1.5 text-[11px]">
+            <div className="hidden lg:flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-800/90 bg-neutral-900/75 px-3 py-1.5 text-[11px]">
               {[
                 { step: 1, label: "Model" },
                 { step: 2, label: "Stylist" },
@@ -977,21 +1001,21 @@ export default function StyleAIStudioPage() {
               type="button"
               onClick={() => setIncognitoMode((prev) => !prev)}
               title="Zero-Trace Incognito: renders stay in RAM only and never save to browser storage"
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition sm:px-3 ${
                 incognitoMode
                   ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/20"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-neutral-700 hover:text-white"
               }`}
             >
               <EyeOff className={`h-3.5 w-3.5 ${incognitoMode ? "text-emerald-400" : "text-neutral-400"}`} />
-              {incognitoMode ? "Zero-Trace ON" : "Incognito"}
+              <span>{incognitoMode ? "Zero-Trace" : "Incognito"}</span>
             </button>
 
             <button
               type="button"
               onClick={handlePurgePrivacySession}
               title="Purge uploaded photos, lookbook, and local cache immediately"
-              className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-medium transition ${
+              className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-medium transition sm:px-3 ${
                 purgeNotice
                   ? "border-emerald-500/50 bg-emerald-500/15 text-emerald-200"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300 hover:border-red-500/40 hover:bg-red-500/10 hover:text-red-200"
@@ -1011,7 +1035,7 @@ export default function StyleAIStudioPage() {
             </button>
 
             <span
-              className={`hidden sm:inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
+              className={`hidden sm:inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1 text-xs transition-all duration-300 ${
                 justAutoSaved
                   ? "scale-105 border-emerald-500/60 bg-emerald-500/15 text-emerald-200 shadow-sm shadow-emerald-500/25"
                   : "border-neutral-800 bg-neutral-900 text-neutral-300"
@@ -1021,11 +1045,12 @@ export default function StyleAIStudioPage() {
               Lookbook: {lookbook.length}
             </span>
 
-            <div className="relative">
+            <div className="relative shrink-0">
               <button
+                ref={cartButtonRef}
                 type="button"
                 onClick={() => setIsCartOpen((prev) => !prev)}
-                className={`inline-flex items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-xs font-medium transition-all duration-300 ${
+                className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium transition-all duration-300 sm:px-3.5 ${
                   justAddedToCart
                     ? "scale-105 border-violet-400 bg-violet-500/20 text-white shadow-md shadow-violet-500/30"
                     : totalBagCount > 0
@@ -1042,8 +1067,10 @@ export default function StyleAIStudioPage() {
                 onClose={() => setIsCartOpen(false)}
                 items={cart}
                 onUpdateQuantity={handleUpdateBagQuantity}
+                onUpdateSize={handleUpdateBagSize}
                 onRemoveItem={handleRemoveBagItem}
                 onClearCart={handleClearBag}
+                triggerRef={cartButtonRef}
               />
             </div>
           </div>
@@ -1116,11 +1143,11 @@ export default function StyleAIStudioPage() {
               onMouseMove={handleCardMouseMove}
               className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
-              <div className="mb-4 flex items-center justify-between">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
                   1. Model or Your Photo
                 </h2>
-                <span className="text-xs text-neutral-400">JPEG / PNG &le; 4MB</span>
+                <span className="shrink-0 text-xs text-neutral-400">JPEG / PNG &le; 4MB</span>
               </div>
 
               {/* 1-Click Sample Models Horizontal Draggable Carousel */}
@@ -1492,10 +1519,11 @@ export default function StyleAIStudioPage() {
                   <span className="text-[11px] text-neutral-500">Auto-saved &middot; click to view</span>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2">
+                <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {lookbook.map((entry) => {
                     const isCurrentlyViewing =
                       tryOnResult?.resultImageUrl === entry.resultImageUrl;
+                    const isExpiredImage = Boolean(brokenLookbookIds[entry.id]);
                     return (
                       <div
                         key={entry.id}
@@ -1515,12 +1543,22 @@ export default function StyleAIStudioPage() {
                             : "border-neutral-800 hover:-translate-y-0.5 hover:border-violet-500/60"
                         }`}
                       >
-                        <div className="relative aspect-[3/4] w-full overflow-hidden">
-                          <img
-                            src={entry.resultImageUrl}
-                            alt={entry.garment.name}
-                            className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
-                          />
+                        <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
+                          {isExpiredImage ? (
+                            <div className="flex h-full w-full flex-col items-center justify-center gap-1 p-2 text-center text-[10px] text-neutral-500">
+                              <Eye className="h-4 w-4 text-neutral-600" />
+                              <span>24h CDN Expired</span>
+                            </div>
+                          ) : (
+                            <img
+                              src={entry.resultImageUrl}
+                              alt={entry.garment.name}
+                              onError={() =>
+                                setBrokenLookbookIds((prev) => ({ ...prev, [entry.id]: true }))
+                              }
+                              className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
+                            />
+                          )}
                           <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-1.5 py-1">
                             <p className="truncate text-[10px] font-medium text-neutral-100">
                               {entry.garment.name}
@@ -1611,7 +1649,7 @@ export default function StyleAIStudioPage() {
                 </div>
               ) : (
                 <div
-                  className="grid max-h-[540px] grid-cols-2 gap-3 overflow-y-auto pr-1 sm:grid-cols-3"
+                  className="grid max-h-[540px] grid-cols-1 gap-3 overflow-y-auto pr-1 sm:grid-cols-2 md:grid-cols-3"
                   style={{ scrollbarWidth: "thin", scrollbarColor: "#3f3f46 transparent" }}
                 >
                   {filteredGarments.map((item) => {

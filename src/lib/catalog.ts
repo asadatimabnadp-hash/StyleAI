@@ -44,7 +44,7 @@ export const CURATED_CATALOG: GarmentItem[] = [
   {
     id: "garment-corduroy-trucker",
     name: "Corduroy-Collar Raw Denim Trucker",
-    brand: "frontier Workwear",
+    brand: "Frontier Workwear",
     category: "outerwear",
     color: "Selvedge Indigo & Tan",
     season: "Autumn / Spring",
@@ -260,7 +260,7 @@ export const CURATED_CATALOG: GarmentItem[] = [
     name: "Cloud-Soft Ivory Crewneck Sweater",
     brand: "Atelier Nord",
     category: "knitwear",
-    color: "cloud Ivory",
+    color: "Cloud Ivory",
     season: "Autumn / Winter",
     price: 142,
     imageUrl:
