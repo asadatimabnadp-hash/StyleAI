@@ -77,10 +77,76 @@ export async function stripExifFromFile(file: File): Promise<string> {
   return canvas.toDataURL("image/jpeg", 0.92);
 }
 
+function detectFaceBoxBySkinTone(
+  ctx: CanvasRenderingContext2D,
+  width: number,
+  height: number
+): DetectedFaceBox | null {
+  const startX = Math.floor(width * 0.2);
+  const endX = Math.floor(width * 0.8);
+  const startY = Math.floor(height * 0.05);
+  const endY = Math.floor(height * 0.42);
+  const scanW = endX - startX;
+  const scanH = endY - startY;
+  if (scanW <= 0 || scanH <= 0) return null;
+
+  const data = ctx.getImageData(startX, startY, scanW, scanH).data;
+  const xs: number[] = [];
+  const ys: number[] = [];
+
+  // Sample every 2px for speed
+  for (let y = 0; y < scanH; y += 2) {
+    for (let x = 0; x < scanW; x += 2) {
+      const idx = (y * scanW + x) * 4;
+      const r = data[idx];
+      const g = data[idx + 1];
+      const b = data[idx + 2];
+
+      // Convert RGB to YCbCr (standard skin-tone band works across diverse skin tones)
+      const yVal = 0.299 * r + 0.587 * g + 0.114 * b;
+      const cb = 128 - 0.168736 * r - 0.331264 * g + 0.5 * b;
+      const cr = 128 + 0.5 * r - 0.418688 * g - 0.081312 * b;
+
+      if (yVal > 60 && cb >= 77 && cb <= 127 && cr >= 133 && cr <= 173) {
+        xs.push(startX + x);
+        ys.push(startY + y);
+      }
+    }
+  }
+
+  if (xs.length < 180) return null;
+
+  xs.sort((a, b) => a - b);
+  ys.sort((a, b) => a - b);
+
+  // Use 8th–92nd percentile to ignore stray hair/neck/background pixels
+  const pLow = Math.floor(xs.length * 0.08);
+  const pHigh = Math.floor(xs.length * 0.92);
+  const minX = xs[pLow];
+  const maxX = xs[pHigh];
+  const minY = ys[pLow];
+  const maxY = ys[pHigh];
+
+  const boxW = maxX - minX;
+  const boxH = maxY - minY;
+  if (boxW < width * 0.07 || boxH < height * 0.07) return null;
+
+  // Slightly pad around the detected face (eyes/mouth/chin) without grabbing the background
+  const padX = boxW * 0.08;
+  const padY = boxH * 0.12;
+  return {
+    x: Math.max(0, minX - padX),
+    y: Math.max(0, minY - padY),
+    width: Math.min(width, boxW + padX * 2),
+    height: Math.min(height, boxH + padY * 2)
+  };
+}
+
 /**
- * Blurs the face region locally on-device using Canvas before any image bytes
- * leave the browser. Uses the native FaceDetector API when available, with a
- * portrait head-region fallback for cross-browser compatibility.
+ * Pixelates (mosaics) the detected face region locally on-device using Canvas
+ * before any image bytes leave the browser. Uses the native FaceDetector API
+ * when available, then a YCbCr skin-tone cluster detector, with a tight
+ * portrait-region fallback.
  */
 export async function applyOnDeviceFaceBlur(sourceUrl: string): Promise<FaceBlurResult> {
   const img = await loadHtmlImage(sourceUrl);
@@ -90,7 +156,7 @@ export async function applyOnDeviceFaceBlur(sourceUrl: string): Promise<FaceBlur
   canvas.width = width;
   canvas.height = height;
 
-  const ctx = canvas.getContext("2d");
+  const ctx = canvas.getContext("2d", { willReadFrequently: true });
   if (!ctx) {
     throw new Error("Canvas 2D context is unavailable in this browser.");
   }
@@ -119,44 +185,61 @@ export async function applyOnDeviceFaceBlur(sourceUrl: string): Promise<FaceBlur
       }
     }
   } catch {
-    // Fallback to portrait head-region oval
+    // Fall through to YCbCr skin-tone detector
+  }
+
+  if (detectedBoxes.length === 0) {
+    const skinBox = detectFaceBoxBySkinTone(ctx, width, height);
+    if (skinBox) {
+      detectedBoxes = [skinBox];
+      method = "face-detector";
+    }
   }
 
   if (detectedBoxes.length === 0) {
     detectedBoxes = [
       {
-        x: width * 0.36,
-        y: height * 0.07,
-        width: width * 0.28,
-        height: height * 0.24
+        x: width * 0.41,
+        y: height * 0.11,
+        width: width * 0.18,
+        height: height * 0.16
       }
     ];
   }
 
-  // Create offscreen blurred copy of the image
-  const blurCanvas = document.createElement("canvas");
-  blurCanvas.width = width;
-  blurCanvas.height = height;
-  const blurCtx = blurCanvas.getContext("2d");
-  if (blurCtx) {
-    const blurRadius = Math.max(22, Math.round(width * 0.036));
-    blurCtx.filter = `blur(${blurRadius}px)`;
-    blurCtx.drawImage(img, 0, 0, width, height);
-    blurCtx.filter = "none";
+  // Apply crisp mosaic pixelation tightly inside each detected face box
+  const mosaicCanvas = document.createElement("canvas");
+  const mosaicCtx = mosaicCanvas.getContext("2d");
 
+  if (mosaicCtx) {
     for (const box of detectedBoxes) {
-      const cx = box.x + box.width / 2;
-      const cy = box.y + box.height / 2;
-      const rx = box.width * 0.62;
-      const ry = box.height * 0.65;
+      const bx = Math.max(0, Math.floor(box.x));
+      const by = Math.max(0, Math.floor(box.y));
+      const bw = Math.min(width - bx, Math.ceil(box.width));
+      const bh = Math.min(height - by, Math.ceil(box.height));
+      if (bw <= 0 || bh <= 0) continue;
 
+      // Pixel size: ~10–12 crisp blocks across the face width
+      const pixelSize = Math.max(8, Math.round(bw / 10));
+      const smallW = Math.max(2, Math.floor(bw / pixelSize));
+      const smallH = Math.max(2, Math.floor(bh / pixelSize));
+
+      mosaicCanvas.width = smallW;
+      mosaicCanvas.height = smallH;
+      mosaicCtx.imageSmoothingEnabled = true;
+      mosaicCtx.drawImage(canvas, bx, by, bw, bh, 0, 0, smallW, smallH);
+
+      const radius = Math.round(Math.min(bw, bh) * 0.22);
       ctx.save();
       ctx.beginPath();
-      ctx.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      if (typeof ctx.roundRect === "function") {
+        ctx.roundRect(bx, by, bw, bh, radius);
+      } else {
+        ctx.rect(bx, by, bw, bh);
+      }
       ctx.clip();
-      ctx.drawImage(blurCanvas, 0, 0);
-      ctx.fillStyle = "rgba(15, 23, 42, 0.16)";
-      ctx.fillRect(cx - rx, cy - ry, rx * 2, ry * 2);
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(mosaicCanvas, 0, 0, smallW, smallH, bx, by, bw, bh);
       ctx.restore();
     }
   }
