@@ -290,6 +290,7 @@ export default function StyleAIStudioPage() {
   const [purgeNotice, setPurgeNotice] = useState(false);
   const [brokenLookbookIds, setBrokenLookbookIds] = useState<Record<string, boolean>>({});
   const [previewModel, setPreviewModel] = useState<SampleModel | null>(null);
+  const [previewGarment, setPreviewGarment] = useState<GarmentItem | null>(null);
   const [idbImages, setIdbImages] = useState<Record<string, string>>({});
 
   useEffect(() => {
@@ -1771,12 +1772,24 @@ export default function StyleAIStudioPage() {
                             : "border-neutral-800 hover:-translate-y-0.5 hover:border-neutral-700 hover:shadow-md"
                         }`}
                       >
-                        <div className="aspect-[4/3] w-full overflow-hidden bg-neutral-950">
+                        <div className="relative aspect-[4/3] w-full overflow-hidden bg-neutral-950">
                           <img
                             src={item.imageUrl}
                             alt={item.name}
                             className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
                           />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewGarment(item);
+                            }}
+                            title={`Preview ${item.name}`}
+                            aria-label={`Preview ${item.name}`}
+                            className="absolute right-2 bottom-2 flex h-7 w-7 items-center justify-center rounded-full border border-white/20 bg-black/65 text-neutral-100 opacity-85 backdrop-blur-sm transition hover:scale-110 hover:border-violet-400 hover:bg-violet-600/90 hover:opacity-100"
+                          >
+                            <Maximize2 className="h-3.5 w-3.5" />
+                          </button>
                         </div>
                         {isRecommended && (
                           <span className="absolute top-2 left-2 inline-flex items-center gap-1 rounded-full bg-gradient-to-r from-violet-600 to-fuchsia-600 px-2 py-0.5 text-[10px] font-semibold text-white shadow-sm">
@@ -2040,6 +2053,49 @@ export default function StyleAIStudioPage() {
                       </div>
                     );
                   })()}
+
+                  {/* Smart Layer Next Piece Suggestions for Base Layers */}
+                  {["tops", "knitwear", "loungewear"].includes(selectedGarment.category) && (
+                    <div className="rounded-xl border border-fuchsia-500/25 bg-fuchsia-500/5 p-3">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-fuchsia-200">
+                          <Layers className="h-3.5 w-3.5 text-fuchsia-400" />
+                          Layer Next Piece (Complete the Look)
+                        </span>
+                        <span className="text-[10px] text-neutral-400">
+                          Uses this render as base
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                        {CURATED_CATALOG.filter(
+                          (g) => g.category === "outerwear" || g.category === "tailoring"
+                        )
+                          .slice(0, 3)
+                          .map((layerItem) => (
+                            <button
+                              key={layerItem.id}
+                              type="button"
+                              onClick={() => handleChainWithSuggestedPiece(layerItem)}
+                              className="group flex items-center gap-2.5 rounded-lg border border-neutral-800 bg-neutral-950/75 p-1.5 text-left transition hover:border-fuchsia-500/50 hover:bg-neutral-900"
+                            >
+                              <img
+                                src={layerItem.imageUrl}
+                                alt={layerItem.name}
+                                className="h-11 w-14 shrink-0 rounded-md object-cover object-top"
+                              />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[11px] font-medium text-neutral-100 group-hover:text-fuchsia-200">
+                                  {layerItem.name}
+                                </p>
+                                <p className="text-[10px] text-fuchsia-300">
+                                  + Layer · ${layerItem.price}
+                                </p>
+                              </div>
+                            </button>
+                          ))}
+                      </div>
+                    </div>
+                  )}
                 </div>
               ) : (
                 <div className="relative overflow-hidden rounded-2xl border border-neutral-800/90 bg-neutral-950/70 p-6">
@@ -2311,50 +2367,214 @@ export default function StyleAIStudioPage() {
         </div>
       </main>
 
-      {/* Enlarged Model Preview Lightbox Modal */}
-      {previewModel && (
-        <div
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-slide-up"
-          onClick={() => setPreviewModel(null)}
-        >
+      {/* Enlarged Model Preview Lightbox Modal with Prev/Next & Thumbnail Strip */}
+      {previewModel && (() => {
+        const currentIndex = SAMPLE_MODELS.findIndex((m) => m.id === previewModel.id);
+        const prevModel =
+          SAMPLE_MODELS[(currentIndex - 1 + SAMPLE_MODELS.length) % SAMPLE_MODELS.length];
+        const nextModel = SAMPLE_MODELS[(currentIndex + 1) % SAMPLE_MODELS.length];
+        return (
           <div
-            className="relative w-full max-w-sm overflow-hidden rounded-2xl border border-violet-500/35 bg-neutral-950 shadow-2xl shadow-violet-950/50"
-            onClick={(e) => e.stopPropagation()}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-slide-up"
+            onClick={() => setPreviewModel(null)}
           >
-            <button
-              type="button"
-              onClick={() => setPreviewModel(null)}
-              aria-label="Close model preview"
-              className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/70 text-neutral-100 backdrop-blur-sm transition hover:bg-neutral-800"
+            <div
+              className="relative w-full max-w-md overflow-hidden rounded-2xl border border-violet-500/35 bg-neutral-950 shadow-2xl shadow-violet-950/50"
+              onClick={(e) => e.stopPropagation()}
             >
-              <X className="h-4 w-4" />
-            </button>
-            <div className="aspect-[3/4] w-full overflow-hidden bg-neutral-900">
-              <img
-                src={previewModel.imageUrl}
-                alt={previewModel.name}
-                className="h-full w-full object-cover object-top"
-              />
-            </div>
-            <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-4 py-3">
-              <div>
-                <h3 className="text-sm font-semibold text-white">{previewModel.name}</h3>
-                <p className="text-xs text-neutral-400">{previewModel.vibe}</p>
-              </div>
               <button
                 type="button"
-                onClick={() => {
-                  handleSelectSampleModel(previewModel);
-                  setPreviewModel(null);
-                }}
-                className="rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2 text-xs font-semibold text-white transition hover:opacity-95"
+                onClick={() => setPreviewModel(null)}
+                aria-label="Close model preview"
+                className="absolute top-3 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/70 text-neutral-100 backdrop-blur-sm transition hover:bg-neutral-800"
               >
-                Select Model
+                <X className="h-4 w-4" />
               </button>
+
+              <div className="relative aspect-[3/4] max-h-[58vh] w-full overflow-hidden bg-neutral-900">
+                <img
+                  src={previewModel.imageUrl}
+                  alt={previewModel.name}
+                  className="h-full w-full object-cover object-top"
+                />
+                <button
+                  type="button"
+                  onClick={() => setPreviewModel(prevModel)}
+                  aria-label="Previous model"
+                  className="absolute top-1/2 left-3 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-sm transition hover:border-violet-400 hover:bg-violet-600/85"
+                >
+                  <ChevronLeft className="h-4 w-4" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setPreviewModel(nextModel)}
+                  aria-label="Next model"
+                  className="absolute top-1/2 right-3 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-sm transition hover:border-violet-400 hover:bg-violet-600/85"
+                >
+                  <ChevronRight className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-4 py-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    {previewModel.name}{" "}
+                    <span className="ml-1 text-[11px] font-normal text-neutral-500">
+                      {currentIndex + 1} / {SAMPLE_MODELS.length}
+                    </span>
+                  </h3>
+                  <p className="text-xs text-neutral-400">{previewModel.vibe}</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSelectSampleModel(previewModel);
+                    setPreviewModel(null);
+                  }}
+                  className="rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2 text-xs font-semibold text-white transition hover:opacity-95"
+                >
+                  Select Model
+                </button>
+              </div>
+
+              {/* Thumbnail Strip */}
+              <div className="model-carousel-scroll flex gap-2 overflow-x-auto border-t border-neutral-800/80 bg-neutral-950/90 px-3 py-2.5">
+                {SAMPLE_MODELS.map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => setPreviewModel(m)}
+                    title={m.name}
+                    className={`h-14 w-11 shrink-0 overflow-hidden rounded-lg border transition ${
+                      m.id === previewModel.id
+                        ? "border-violet-400 ring-2 ring-violet-500/40"
+                        : "border-neutral-800 opacity-60 hover:opacity-100"
+                    }`}
+                  >
+                    <img
+                      src={m.imageUrl}
+                      alt={m.name}
+                      className="h-full w-full object-cover object-top"
+                    />
+                  </button>
+                ))}
+              </div>
             </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
+
+      {/* Enlarged Garment Preview Lightbox Modal (Scoped to Same Category) */}
+      {previewGarment && (() => {
+        const sameCategoryList = allGarments.filter(
+          (g) => g.category === previewGarment.category
+        );
+        const currentIndex = sameCategoryList.findIndex((g) => g.id === previewGarment.id);
+        const prevGarment =
+          sameCategoryList[(currentIndex - 1 + sameCategoryList.length) % sameCategoryList.length];
+        const nextGarment = sameCategoryList[(currentIndex + 1) % sameCategoryList.length];
+        const { unitPrice, aiDiscountApplied } = getEffectiveGarmentPrice(previewGarment);
+        return (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-slide-up"
+            onClick={() => setPreviewGarment(null)}
+          >
+            <div
+              className="relative w-full max-w-lg overflow-hidden rounded-2xl border border-violet-500/35 bg-neutral-950 shadow-2xl shadow-violet-950/50"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                onClick={() => setPreviewGarment(null)}
+                aria-label="Close garment preview"
+                className="absolute top-3 right-3 z-20 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/70 text-neutral-100 backdrop-blur-sm transition hover:bg-neutral-800"
+              >
+                <X className="h-4 w-4" />
+              </button>
+
+              <div className="relative aspect-[4/3] w-full overflow-hidden bg-neutral-900">
+                <img
+                  src={previewGarment.imageUrl}
+                  alt={previewGarment.name}
+                  className="h-full w-full object-cover object-top"
+                />
+                {sameCategoryList.length > 1 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewGarment(prevGarment)}
+                      aria-label="Previous garment"
+                      className="absolute top-1/2 left-3 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-sm transition hover:border-violet-400 hover:bg-violet-600/85"
+                    >
+                      <ChevronLeft className="h-4 w-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewGarment(nextGarment)}
+                      aria-label="Next garment"
+                      className="absolute top-1/2 right-3 z-10 flex h-9 w-9 -translate-y-1/2 items-center justify-center rounded-full border border-white/20 bg-black/65 text-white backdrop-blur-sm transition hover:border-violet-400 hover:bg-violet-600/85"
+                    >
+                      <ChevronRight className="h-4 w-4" />
+                    </button>
+                  </>
+                )}
+              </div>
+
+              <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-4 py-3">
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-semibold text-white">
+                    {previewGarment.name}
+                  </h3>
+                  <p className="text-xs text-neutral-400">
+                    {previewGarment.brand} &middot; {previewGarment.category} &middot;{" "}
+                    {currentIndex + 1} / {sameCategoryList.length}
+                    {previewGarment.price > 0 && (
+                      <span className="ml-2 font-semibold text-violet-300">
+                        {aiDiscountApplied ? `$${unitPrice} (-15%)` : `$${previewGarment.price}`}
+                      </span>
+                    )}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    handleSelectGarment(previewGarment);
+                    setPreviewGarment(null);
+                  }}
+                  className="shrink-0 rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2 text-xs font-semibold text-white transition hover:opacity-95"
+                >
+                  Select Garment
+                </button>
+              </div>
+
+              {/* Category-Scoped Thumbnail Strip */}
+              {sameCategoryList.length > 1 && (
+                <div className="model-carousel-scroll flex gap-2 overflow-x-auto border-t border-neutral-800/80 bg-neutral-950/90 px-3 py-2.5">
+                  {sameCategoryList.map((g) => (
+                    <button
+                      key={g.id}
+                      type="button"
+                      onClick={() => setPreviewGarment(g)}
+                      title={g.name}
+                      className={`h-12 w-16 shrink-0 overflow-hidden rounded-lg border transition ${
+                        g.id === previewGarment.id
+                          ? "border-violet-400 ring-2 ring-violet-500/40"
+                          : "border-neutral-800 opacity-60 hover:opacity-100"
+                      }`}
+                    >
+                      <img
+                        src={g.imageUrl}
+                        alt={g.name}
+                        className="h-full w-full object-cover object-top"
+                      />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
