@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useSyncExternalStore, useState } from "react";
+import React, { useEffect, useRef, useSyncExternalStore, useState } from "react";
 import {
   Sparkles,
   Upload,
@@ -19,6 +19,7 @@ import {
   Eye,
   EyeOff,
   Lock,
+  Maximize2,
   RefreshCw,
   X,
   ArrowRight,
@@ -42,6 +43,11 @@ import {
   TryOnResponse
 } from "@/types/fashion";
 import { applyOnDeviceFaceBlur, stripExifFromFile } from "@/lib/privacy-shield";
+import {
+  clearIdbImageCache,
+  getAllCachedImagesFromIdb,
+  putCachedImageToIdb
+} from "@/lib/tryon-idb-cache";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
 import { CartDrawer } from "@/components/CartDrawer";
 import { TagSelector } from "@/components/TagSelector";
@@ -59,7 +65,7 @@ const LOOKBOOK_STORAGE_KEY = "styleai_saved_lookbook_v1";
 const TRYON_CACHE_STORAGE_KEY = "styleai_tryon_cache_v1";
 const CART_STORAGE_KEY = "styleai_shopping_bag_v1";
 const STORAGE_CHANGE_EVENT = "styleai-storage-update";
-const CLIENT_TRYON_TTL_MS = 22 * 60 * 60 * 1000; // 22 hours (Clothsy CDN URLs last 24h)
+const CLIENT_TRYON_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days (persisted offline in IndexedDB)
 const AVAILABLE_SIZES: GarmentSize[] = ["XS", "S", "M", "L", "XL"];
 
 interface ClientCachedRender {
@@ -283,6 +289,16 @@ export default function StyleAIStudioPage() {
   const [incognitoMode, setIncognitoMode] = useState(false);
   const [purgeNotice, setPurgeNotice] = useState(false);
   const [brokenLookbookIds, setBrokenLookbookIds] = useState<Record<string, boolean>>({});
+  const [previewModel, setPreviewModel] = useState<SampleModel | null>(null);
+  const [idbImages, setIdbImages] = useState<Record<string, string>>({});
+
+  useEffect(() => {
+    void getAllCachedImagesFromIdb().then((cached) => {
+      if (Object.keys(cached).length > 0) {
+        setIdbImages(cached);
+      }
+    });
+  }, []);
 
   const customCloset = useSyncExternalStore(
     subscribeStorage,
@@ -414,6 +430,9 @@ export default function StyleAIStudioPage() {
     } catch {
       // Ignore storage errors
     }
+    void clearIdbImageCache();
+    setIdbImages({});
+    setBrokenLookbookIds({});
     setPurgeNotice(true);
     setTimeout(() => setPurgeNotice(false), 3000);
   };
@@ -554,10 +573,14 @@ export default function StyleAIStudioPage() {
 
     const existingCached = clientTryOnCache.find((item) => item.pairKey === pairKey);
     if (existingCached) {
+      const resolvedUrl =
+        idbImages[pairKey] ??
+        idbImages[existingCached.resultImageUrl] ??
+        existingCached.resultImageUrl;
       setActiveRender({
         pairKey,
         response: {
-          resultImageUrl: existingCached.resultImageUrl,
+          resultImageUrl: resolvedUrl,
           jobId: existingCached.jobId,
           latencyMs: 0,
           cached: true,
@@ -594,9 +617,25 @@ export default function StyleAIStudioPage() {
         throw new Error(data.error ?? "Virtual try-on failed");
       }
 
-      setActiveRender({ pairKey, response: data });
+      const displayResultUrl = data.resultDataUrl || data.resultImageUrl;
+      setActiveRender({
+        pairKey,
+        response: {
+          ...data,
+          resultImageUrl: displayResultUrl
+        }
+      });
 
       if (data.mode === "live" && data.resultImageUrl && !incognitoMode) {
+        if (data.resultDataUrl) {
+          void putCachedImageToIdb(pairKey, data.resultDataUrl, CLIENT_TRYON_TTL_MS);
+          void putCachedImageToIdb(data.resultImageUrl, data.resultDataUrl, CLIENT_TRYON_TTL_MS);
+          setIdbImages((prev) => ({
+            ...prev,
+            [pairKey]: data.resultDataUrl as string,
+            [data.resultImageUrl]: data.resultDataUrl as string
+          }));
+        }
         saveClientTryOnCache(
           {
             pairKey,
@@ -638,6 +677,13 @@ export default function StyleAIStudioPage() {
   };
 
   const handleRestoreFromLookbook = (entry: LookbookEntry) => {
+    setBrokenLookbookIds((prev) => {
+      if (!prev[entry.id]) return prev;
+      const next = { ...prev };
+      delete next[entry.id];
+      return next;
+    });
+    const resolvedResultUrl = idbImages[entry.resultImageUrl] ?? entry.resultImageUrl;
     setPersonImage(entry.personImageUrl);
     const matchingSample = SAMPLE_MODELS.find((m) => m.imageUrl === entry.personImageUrl);
     setSelectedSampleId(matchingSample?.id ?? null);
@@ -647,7 +693,7 @@ export default function StyleAIStudioPage() {
     setActiveRender({
       pairKey,
       response: {
-        resultImageUrl: entry.resultImageUrl,
+        resultImageUrl: resolvedResultUrl,
         jobId: entry.id,
         latencyMs: 0,
         cached: true,
@@ -657,6 +703,24 @@ export default function StyleAIStudioPage() {
     studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
 
+  const handlePruneExpiredLookbookEntry = (entry: LookbookEntry) => {
+    // Only auto-prune external CDN URLs that failed to load (not local data: URLs)
+    if (entry.resultImageUrl.startsWith("data:") || idbImages[entry.resultImageUrl]) {
+      return;
+    }
+    writeLookbookStorage(lookbook.filter((item) => item.id !== entry.id));
+    const nextCache = clientTryOnCache.filter(
+      (item) => item.resultImageUrl !== entry.resultImageUrl
+    );
+    if (nextCache.length !== clientTryOnCache.length) {
+      try {
+        window.localStorage.setItem(TRYON_CACHE_STORAGE_KEY, JSON.stringify(nextCache));
+        window.dispatchEvent(new Event(STORAGE_CHANGE_EVENT));
+      } catch {
+        // Ignore storage errors
+      }
+    }
+  };
   const handleDeleteLookbookEntry = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     writeLookbookStorage(lookbook.filter((item) => item.id !== id));
@@ -1195,12 +1259,13 @@ export default function StyleAIStudioPage() {
                   onMouseMove={(e) => {
                     const el = modelCarouselRef.current;
                     if (!isDraggingModelsRef.current || !el) return;
+                    e.preventDefault();
                     const x = e.pageX - el.offsetLeft;
                     const delta = x - dragStartXRef.current;
                     if (Math.abs(delta) > 5) {
                       didDragModelsRef.current = true;
                     }
-                    el.scrollLeft = dragStartScrollRef.current - delta;
+                    el.scrollLeft = dragStartScrollRef.current - delta * 1.15;
                   }}
                   onMouseUp={() => {
                     isDraggingModelsRef.current = false;
@@ -1208,40 +1273,64 @@ export default function StyleAIStudioPage() {
                   onMouseLeave={() => {
                     isDraggingModelsRef.current = false;
                   }}
-                  className="flex gap-2.5 overflow-x-auto pb-1.5 snap-x snap-mandatory cursor-grab active:cursor-grabbing select-none"
-                  style={{ scrollbarWidth: "thin", scrollbarColor: "#3f3f46 transparent" }}
+                  onWheel={(e) => {
+                    const el = modelCarouselRef.current;
+                    if (!el || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+                    e.preventDefault();
+                    el.scrollLeft += e.deltaY;
+                  }}
+                  className="model-carousel-scroll flex gap-2.5 overflow-x-auto pb-2 cursor-grab active:cursor-grabbing select-none"
                 >
                   {SAMPLE_MODELS.map((model) => {
                     const isActive =
                       selectedSampleId === model.id && personImage === model.imageUrl;
                     return (
-                      <button
+                      <div
                         key={model.id}
-                        type="button"
+                        role="button"
+                        tabIndex={0}
                         onClick={() => {
                           if (didDragModelsRef.current) return;
                           handleSelectSampleModel(model);
                         }}
-                        className={`group w-[82px] shrink-0 snap-start overflow-hidden rounded-xl border text-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter" || e.key === " ") {
+                            e.preventDefault();
+                            handleSelectSampleModel(model);
+                          }
+                        }}
+                        className={`group relative w-[82px] shrink-0 overflow-hidden rounded-xl border text-center transition-all duration-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                           isActive
                             ? "-translate-y-0.5 border-violet-500 bg-violet-500/15 shadow-md shadow-violet-500/20 ring-2 ring-violet-500/40"
                             : "border-neutral-800 bg-neutral-950/70 hover:-translate-y-0.5 hover:border-neutral-700"
                         }`}
                       >
-                        <div className="aspect-[3/4] w-full overflow-hidden bg-neutral-950">
+                        <div className="relative aspect-[3/4] w-full overflow-hidden bg-neutral-950">
                           <img
                             src={model.imageUrl}
                             alt={model.name}
                             draggable={false}
                             className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
                           />
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setPreviewModel(model);
+                            }}
+                            title={`Preview ${model.name}`}
+                            aria-label={`Preview ${model.name}`}
+                            className="absolute top-1 right-1 flex h-6 w-6 items-center justify-center rounded-full border border-white/20 bg-black/65 text-neutral-100 opacity-85 backdrop-blur-sm transition hover:scale-110 hover:border-violet-400 hover:bg-violet-600/90 hover:opacity-100"
+                          >
+                            <Maximize2 className="h-3 w-3" />
+                          </button>
                         </div>
                         <div className="px-1 py-1.5">
                           <p className="truncate text-[11px] font-medium text-neutral-200">
                             {model.name}
                           </p>
                         </div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -1361,8 +1450,8 @@ export default function StyleAIStudioPage() {
                   <Check className="h-3.5 w-3.5 stroke-[3]" />
                 </span>
                 <span className="leading-relaxed">
-                  <strong className="inline-flex items-center gap-1 text-neutral-100">
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-400" />
+                  <ShieldCheck className="mr-1 -mt-0.5 inline h-3.5 w-3.5 align-middle text-emerald-400" />
+                  <strong className="font-semibold text-neutral-100">
                     Responsible AI Consent:
                   </strong>{" "}
                   I confirm I have explicit consent to use this photo and it does not depict any minor.
@@ -1523,7 +1612,10 @@ export default function StyleAIStudioPage() {
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                   {lookbook.map((entry) => {
+                    const resolvedThumbUrl =
+                      idbImages[entry.resultImageUrl] ?? entry.resultImageUrl;
                     const isCurrentlyViewing =
+                      tryOnResult?.resultImageUrl === resolvedThumbUrl ||
                       tryOnResult?.resultImageUrl === entry.resultImageUrl;
                     const isExpiredImage = Boolean(brokenLookbookIds[entry.id]);
                     return (
@@ -1553,11 +1645,9 @@ export default function StyleAIStudioPage() {
                             </div>
                           ) : (
                             <img
-                              src={entry.resultImageUrl}
+                              src={resolvedThumbUrl}
                               alt={entry.garment.name}
-                              onError={() =>
-                                setBrokenLookbookIds((prev) => ({ ...prev, [entry.id]: true }))
-                              }
+                              onError={() => handlePruneExpiredLookbookEntry(entry)}
                               className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
                             />
                           )}
@@ -2222,6 +2312,51 @@ export default function StyleAIStudioPage() {
           </div>
         </div>
       </main>
+
+      {/* Enlarged Model Preview Lightbox Modal */}
+      {previewModel && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4 backdrop-blur-md animate-fade-slide-up"
+          onClick={() => setPreviewModel(null)}
+        >
+          <div
+            className="relative w-full max-w-sm overflow-hidden rounded-2xl border border-violet-500/35 bg-neutral-950 shadow-2xl shadow-violet-950/50"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setPreviewModel(null)}
+              aria-label="Close model preview"
+              className="absolute top-3 right-3 z-10 flex h-8 w-8 items-center justify-center rounded-full border border-white/20 bg-black/70 text-neutral-100 backdrop-blur-sm transition hover:bg-neutral-800"
+            >
+              <X className="h-4 w-4" />
+            </button>
+            <div className="aspect-[3/4] w-full overflow-hidden bg-neutral-900">
+              <img
+                src={previewModel.imageUrl}
+                alt={previewModel.name}
+                className="h-full w-full object-cover object-top"
+              />
+            </div>
+            <div className="flex items-center justify-between gap-3 border-t border-neutral-800 px-4 py-3">
+              <div>
+                <h3 className="text-sm font-semibold text-white">{previewModel.name}</h3>
+                <p className="text-xs text-neutral-400">{previewModel.vibe}</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  handleSelectSampleModel(previewModel);
+                  setPreviewModel(null);
+                }}
+                className="rounded-xl bg-gradient-to-r from-violet-600 to-fuchsia-600 px-4 py-2 text-xs font-semibold text-white transition hover:opacity-95"
+              >
+                Select Model
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

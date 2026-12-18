@@ -61,6 +61,7 @@ export interface TryOnRequest {
 
 export interface TryOnResponse {
   resultImageUrl: string;
+  resultDataUrl?: string;
   jobId: string;
   latencyMs: number;
   cached: boolean;

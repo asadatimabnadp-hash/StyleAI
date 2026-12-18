@@ -1,14 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getClothsyRemainingCredits, runVirtualTryOn, TryOnServiceError } from "@/lib/clothsy";
+import {
+  getClothsyRemainingCredits,
+  getConfiguredClothsyKeys,
+  runVirtualTryOn,
+  TryOnServiceError
+} from "@/lib/clothsy";
 import { TryOnRequest } from "@/types/fashion";
 
 export const maxDuration = 60;
 
 export async function GET() {
   try {
+    const keys = getConfiguredClothsyKeys();
     const credits = await getClothsyRemainingCredits();
     return NextResponse.json({
-      configured: credits !== null,
+      configured: keys.length > 0,
+      keyCount: keys.length,
       remainingCredits: credits
     });
   } catch (error) {

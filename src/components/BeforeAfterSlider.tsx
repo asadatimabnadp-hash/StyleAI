@@ -1,7 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { Loader2, MoveHorizontal, Sparkles } from "lucide-react";
+import {
+  Columns2,
+  Loader2,
+  MoveHorizontal,
+  MoveVertical,
+  Rows2,
+  Sparkles
+} from "lucide-react";
 
 interface BeforeAfterSliderProps {
   beforeUrl: string;
@@ -19,9 +26,11 @@ export function BeforeAfterSlider({
   isRendering = false
 }: BeforeAfterSliderProps) {
   const [position, setPosition] = useState(50);
+  const [direction, setDirection] = useState<"horizontal" | "vertical">("horizontal");
   const [isSweeping, setIsSweeping] = useState(false);
   const [loadedAfterUrl, setLoadedAfterUrl] = useState<string | null>(null);
   const sweptUrlRef = useRef<string | null>(null);
+  const isVertical = direction === "vertical";
 
   // Preload afterUrl in memory so the right half never flashes black while downloading
   useEffect(() => {
@@ -77,7 +86,7 @@ export function BeforeAfterSlider({
   }, [isAfterReady, isRendering, afterUrl]);
 
   const transitionStyle = isSweeping
-    ? "clip-path 380ms cubic-bezier(0.22, 1, 0.36, 1), left 380ms cubic-bezier(0.22, 1, 0.36, 1)"
+    ? "clip-path 380ms cubic-bezier(0.22, 1, 0.36, 1), left 380ms cubic-bezier(0.22, 1, 0.36, 1), top 380ms cubic-bezier(0.22, 1, 0.36, 1)"
     : undefined;
 
   return (
@@ -100,11 +109,13 @@ export function BeforeAfterSlider({
           }`}
         />
 
-        {/* Before Image (Clipped Left Half) */}
+        {/* Before Image (Clipped Left or Top Half) */}
         <div
           className="absolute inset-0 overflow-hidden"
           style={{
-            clipPath: `inset(0 ${100 - position}% 0 0)`,
+            clipPath: isVertical
+              ? `inset(0 0 ${100 - position}% 0)`
+              : `inset(0 ${100 - position}% 0 0)`,
             transition: transitionStyle
           }}
         >
@@ -118,14 +129,29 @@ export function BeforeAfterSlider({
         {/* Divider Line */}
         {!showOverlay && (
           <div
-            className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-gradient-to-b from-violet-300 via-white to-fuchsia-300 shadow-[0_0_14px_rgba(168,85,247,0.85)]"
-            style={{
-              left: `${position}%`,
-              transition: transitionStyle
-            }}
+            className={
+              isVertical
+                ? "pointer-events-none absolute right-0 left-0 h-0.5 bg-gradient-to-r from-violet-300 via-white to-fuchsia-300 shadow-[0_0_14px_rgba(168,85,247,0.85)]"
+                : "pointer-events-none absolute top-0 bottom-0 w-0.5 bg-gradient-to-b from-violet-300 via-white to-fuchsia-300 shadow-[0_0_14px_rgba(168,85,247,0.85)]"
+            }
+            style={
+              isVertical
+                ? { top: `${position}%`, transition: transitionStyle }
+                : { left: `${position}%`, transition: transitionStyle }
+            }
           >
-            <div className="absolute top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-violet-300/60 bg-white text-neutral-950 shadow-xl transition-transform duration-200 group-hover:scale-110">
-              <MoveHorizontal className="h-4 w-4" />
+            <div
+              className={
+                isVertical
+                  ? "absolute left-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-violet-300/60 bg-white text-neutral-950 shadow-xl transition-transform duration-200 group-hover:scale-110"
+                  : "absolute top-1/2 flex h-10 w-10 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-violet-300/60 bg-white text-neutral-950 shadow-xl transition-transform duration-200 group-hover:scale-110"
+              }
+            >
+              {isVertical ? (
+                <MoveVertical className="h-4 w-4" />
+              ) : (
+                <MoveHorizontal className="h-4 w-4" />
+              )}
             </div>
           </div>
         )}
@@ -160,18 +186,49 @@ export function BeforeAfterSlider({
 
         {/* Interactive Range Overlay */}
         {!showOverlay && (
-          <input
-            type="range"
-            min={0}
-            max={100}
-            value={position}
-            onChange={(e) => {
-              setIsSweeping(false);
-              setPosition(Number(e.target.value));
-            }}
-            aria-label="Compare original and virtual try-on"
-            className="absolute inset-0 z-10 h-full w-full cursor-ew-resize opacity-0"
-          />
+          <>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              value={isVertical ? 100 - position : position}
+              onChange={(e) => {
+                setIsSweeping(false);
+                const val = Number(e.target.value);
+                setPosition(isVertical ? 100 - val : val);
+              }}
+              aria-label="Compare original and virtual try-on"
+              className={`absolute inset-0 z-10 h-full w-full opacity-0 ${
+                isVertical ? "cursor-ns-resize" : "cursor-ew-resize"
+              }`}
+              style={
+                isVertical
+                  ? ({ writingMode: "vertical-lr", direction: "rtl" } as React.CSSProperties)
+                  : undefined
+              }
+            />
+
+            {/* Split Orientation Toggle */}
+            <button
+              type="button"
+              onClick={() => setDirection((prev) => (prev === "horizontal" ? "vertical" : "horizontal"))}
+              title={isVertical ? "Switch to left/right split" : "Switch to top/bottom split"}
+              aria-label={isVertical ? "Switch to left/right split" : "Switch to top/bottom split"}
+              className="absolute right-3 bottom-3 z-20 inline-flex items-center gap-1 rounded-full border border-white/20 bg-black/75 px-2.5 py-1 text-[10px] font-medium text-neutral-100 backdrop-blur-sm transition hover:border-violet-400 hover:bg-violet-600/90"
+            >
+              {isVertical ? (
+                <>
+                  <Columns2 className="h-3 w-3" />
+                  Left / Right
+                </>
+              ) : (
+                <>
+                  <Rows2 className="h-3 w-3" />
+                  Top / Bottom
+                </>
+              )}
+            </button>
+          </>
         )}
       </div>
     </div>

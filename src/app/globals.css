@@ -121,3 +121,27 @@ body {
 .spotlight-card:hover::before {
   opacity: 1;
 }
+
+/* Smooth horizontal scrollbar for model carousel that grows on hover */
+.model-carousel-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(139, 92, 246, 0.5) rgba(24, 24, 27, 0.5);
+}
+.model-carousel-scroll::-webkit-scrollbar {
+  height: 7px;
+  transition: height 150ms ease;
+}
+.model-carousel-scroll:hover::-webkit-scrollbar {
+  height: 12px;
+}
+.model-carousel-scroll::-webkit-scrollbar-track {
+  background: rgba(24, 24, 27, 0.65);
+  border-radius: 9999px;
+}
+.model-carousel-scroll::-webkit-scrollbar-thumb {
+  background: rgba(139, 92, 246, 0.55);
+  border-radius: 9999px;
+}
+.model-carousel-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(167, 139, 250, 0.9);
+}
