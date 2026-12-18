@@ -2466,7 +2466,7 @@ export default function StyleAIStudioPage() {
 
       {/* Enlarged Garment Preview Lightbox Modal (Scoped to Same Category) */}
       {previewGarment && (() => {
-        const sameCategoryList = allGarments.filter(
+        const sameCategoryList = garments.filter(
           (g) => g.category === previewGarment.category
         );
         const currentIndex = sameCategoryList.findIndex((g) => g.id === previewGarment.id);
