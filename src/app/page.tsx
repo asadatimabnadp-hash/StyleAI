@@ -1374,10 +1374,8 @@ export default function StyleAIStudioPage() {
                       </p>
                       <p className="text-[10px] text-neutral-400">
                         {faceBlurEnabled
-                          ? faceBlurMethod === "face-detector"
-                            ? "Face detected & blurred locally before upload"
-                            : "Head/face region blurred locally before upload"
-                          : "Blur face on your device before AI sees it"}
+                          ? "Local mosaic active (Clothsy AI still needs a clear face for try-on alignment)"
+                          : "Local face mosaic for previews & saved screenshots (EXIF stripped pre-upload)"}
                       </p>
                     </div>
                   </div>

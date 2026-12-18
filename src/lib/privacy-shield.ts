@@ -219,8 +219,8 @@ export async function applyOnDeviceFaceBlur(sourceUrl: string): Promise<FaceBlur
       const bh = Math.min(height - by, Math.ceil(box.height));
       if (bw <= 0 || bh <= 0) continue;
 
-      // Pixel size: ~10–12 crisp blocks across the face width
-      const pixelSize = Math.max(8, Math.round(bw / 10));
+      // Pixel size: ~22 fine crisp blocks across the face width
+      const pixelSize = Math.max(4, Math.round(bw / 22));
       const smallW = Math.max(2, Math.floor(bw / pixelSize));
       const smallH = Math.max(2, Math.floor(bh / pixelSize));
 
