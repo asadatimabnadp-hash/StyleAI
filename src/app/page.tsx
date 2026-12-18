@@ -338,6 +338,7 @@ export default function StyleAIStudioPage() {
   const [stylistLoading, setStylistLoading] = useState(false);
   const [recommendation, setRecommendation] = useState<StylistRecommendation | null>(null);
   const [isStylistExpanded, setIsStylistExpanded] = useState(true);
+  const [isStylistPanelOpen, setIsStylistPanelOpen] = useState(false);
 
   const [tryOnLoading, setTryOnLoading] = useState(false);
   const [activeRender, setActiveRender] = useState<{
@@ -1458,63 +1459,82 @@ export default function StyleAIStudioPage() {
               </label>
             </section>
 
-            {/* Step 2: Agentic AI Stylist */}
+            {/* Step 2: Agentic AI Stylist (Accordion, closed by default) */}
             <section
               onMouseMove={handleCardMouseMove}
               className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
-              <div className="mb-4 flex items-center gap-2">
-                <Sparkles className="h-4 w-4 text-violet-400" />
-                <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
-                  2. AI Stylist Agent
-                </h2>
-              </div>
+              <button
+                type="button"
+                onClick={() => setIsStylistPanelOpen((prev) => !prev)}
+                aria-expanded={isStylistPanelOpen}
+                className="flex w-full items-center justify-between gap-2 text-left transition hover:opacity-90"
+              >
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-violet-400" />
+                  <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
+                    2. AI Stylist Agent
+                  </h2>
+                </div>
+                <div className="flex items-center gap-2">
+                  <span className="rounded-full border border-neutral-800 bg-neutral-950 px-2 py-0.5 text-[10px] text-neutral-400">
+                    {occasionTags.length + weatherTags.length + styleVibeTags.length} tags
+                  </span>
+                  <ChevronDown
+                    className={`h-4 w-4 text-neutral-400 transition-transform duration-200 ${
+                      isStylistPanelOpen ? "rotate-180" : ""
+                    }`}
+                  />
+                </div>
+              </button>
 
-              <div className="space-y-4">
-                <TagSelector
-                  label="Occasion"
-                  quickTags={OCCASION_QUICK_TAGS}
-                  tagGroups={OCCASION_GROUPS}
-                  selectedTags={occasionTags}
-                  onChange={setOccasionTags}
-                  placeholder="Add custom occasion..."
-                />
-                <TagSelector
-                  label="Weather"
-                  quickTags={WEATHER_QUICK_TAGS}
-                  tagGroups={WEATHER_GROUPS}
-                  selectedTags={weatherTags}
-                  onChange={setWeatherTags}
-                  placeholder="Add custom weather..."
-                />
-                <TagSelector
-                  label="Style Vibe"
-                  quickTags={VIBE_QUICK_TAGS}
-                  tagGroups={VIBE_GROUPS}
-                  selectedTags={styleVibeTags}
-                  onChange={setStyleVibeTags}
-                  placeholder="Add custom style vibe..."
-                />
+              {isStylistPanelOpen && (
+                <div className="mt-4 space-y-4">
+                  <TagSelector
+                    label="Occasion"
+                    quickTags={OCCASION_QUICK_TAGS}
+                    tagGroups={OCCASION_GROUPS}
+                    selectedTags={occasionTags}
+                    onChange={setOccasionTags}
+                    placeholder="Add custom occasion..."
+                  />
+                  <TagSelector
+                    label="Weather"
+                    quickTags={WEATHER_QUICK_TAGS}
+                    tagGroups={WEATHER_GROUPS}
+                    selectedTags={weatherTags}
+                    onChange={setWeatherTags}
+                    placeholder="Add custom weather..."
+                  />
+                  <TagSelector
+                    label="Style Vibe"
+                    quickTags={VIBE_QUICK_TAGS}
+                    tagGroups={VIBE_GROUPS}
+                    selectedTags={styleVibeTags}
+                    onChange={setStyleVibeTags}
+                    placeholder="Add custom style vibe..."
+                  />
 
-                <button
-                  type="button"
-                  onClick={handleAskStylist}
-                  disabled={stylistLoading}
-                  className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-sm font-semibold text-neutral-950 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-md disabled:opacity-60"
-                >
-                  {stylistLoading ? (
-                    <>
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                      Styling...
-                    </>
-                  ) : (
-                    <>
-                      <Sparkles className="h-4 w-4" />
-                      Ask AI Stylist
-                    </>
-                  )}
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    onClick={handleAskStylist}
+                    disabled={stylistLoading}
+                    className="mt-2 flex w-full items-center justify-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-sm font-semibold text-neutral-950 shadow-sm transition duration-200 hover:-translate-y-0.5 hover:bg-white hover:shadow-md disabled:opacity-60"
+                  >
+                    {stylistLoading ? (
+                      <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        Styling...
+                      </>
+                    ) : (
+                      <>
+                        <Sparkles className="h-4 w-4" />
+                        Ask AI Stylist
+                      </>
+                    )}
+                  </button>
+                </div>
+              )}
 
               {recommendation && (
                 <div className="mt-4 overflow-hidden rounded-xl border border-violet-500/30 bg-violet-500/10 text-xs animate-fade-slide-up">

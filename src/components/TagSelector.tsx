@@ -89,8 +89,8 @@ export function TagSelector({
         </span>
       </div>
 
-      {/* Inline Quick Tags + More (...) Button */}
-      <div className="flex flex-wrap items-center gap-1.5">
+      {/* Inline Quick Tags + More (...) Button — single scrollable row */}
+      <div className="model-carousel-scroll flex flex-nowrap items-center gap-1.5 overflow-x-auto pb-1.5">
         {visibleInlineTags.map((tag) => {
           const isActive = selectedTags.includes(tag);
           const isCustom = !allKnownTags.has(tag);
@@ -99,7 +99,7 @@ export function TagSelector({
               key={tag}
               type="button"
               onClick={() => toggleTag(tag)}
-              className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+              className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
                 isActive
                   ? "bg-violet-600 text-white shadow-sm shadow-violet-600/30"
                   : "border border-neutral-800 bg-neutral-950 text-neutral-400 hover:border-neutral-700 hover:text-neutral-200"
@@ -115,7 +115,7 @@ export function TagSelector({
           type="button"
           onClick={() => setExpanded((prev) => !prev)}
           title={expanded ? "Hide grouped tags" : `Browse ${totalExtraCount}+ grouped tags`}
-          className={`inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
+          className={`inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-2.5 py-1 text-[11px] font-medium transition focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 ${
             expanded
               ? "border border-violet-500/60 bg-violet-500/15 text-violet-200"
               : "border border-neutral-700 bg-neutral-900 text-neutral-300 hover:border-violet-500 hover:text-white"

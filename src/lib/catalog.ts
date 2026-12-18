@@ -500,7 +500,7 @@ export const CURATED_CATALOG: GarmentItem[] = [
     id: "garment-sheer-mesh-lounge-top",
     name: "Sheer Chiffon Evening Lounge Blouse",
     brand: "Lumiere",
-    category: "loungewear",
+    category: "tops",
     color: "Sheer Onyx",
     season: "All-Season",
     price: 124,
