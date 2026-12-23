@@ -28,10 +28,14 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
-  Tag
+  Tag,
+  Store,
+  Columns3,
+  AlertTriangle
 } from "lucide-react";
 import { CURATED_CATALOG } from "@/lib/catalog";
 import { SAMPLE_MODELS } from "@/lib/sample-models";
+import { VERIFIED_SHOWCASE_ITEMS, VerifiedShowcaseItem } from "@/lib/verified-showcase";
 import {
   CartItem,
   GarmentCategory,
@@ -42,14 +46,21 @@ import {
   StylistRecommendation,
   TryOnResponse
 } from "@/types/fashion";
-import { applyOnDeviceFaceBlur, stripExifFromFile } from "@/lib/privacy-shield";
+import {
+  ExifStripResult,
+  applyOnDeviceFaceBlur,
+  stripExifWithStats
+} from "@/lib/privacy-shield";
 import {
   clearIdbImageCache,
   getAllCachedImagesFromIdb,
   putCachedImageToIdb
 } from "@/lib/tryon-idb-cache";
 import { BeforeAfterSlider } from "@/components/BeforeAfterSlider";
+import { BrandsModal } from "@/components/BrandsModal";
 import { CartDrawer } from "@/components/CartDrawer";
+import { ComparableLook, CompareLooksModal } from "@/components/CompareLooksModal";
+import { PrivacyPerfReceipt, PrivacyPerfStats } from "@/components/PrivacyPerfReceipt";
 import { TagSelector } from "@/components/TagSelector";
 import {
   OCCASION_QUICK_TAGS,
@@ -292,6 +303,16 @@ export default function StyleAIStudioPage() {
   const [previewModel, setPreviewModel] = useState<SampleModel | null>(null);
   const [previewGarment, setPreviewGarment] = useState<GarmentItem | null>(null);
   const [idbImages, setIdbImages] = useState<Record<string, string>>({});
+  const [isBrandsModalOpen, setIsBrandsModalOpen] = useState(false);
+  const [compareSelectedIds, setCompareSelectedIds] = useState<string[]>([]);
+  const [compareModalLooks, setCompareModalLooks] = useState<ComparableLook[] | null>(null);
+  const [uploadStats, setUploadStats] = useState<ExifStripResult | null>(null);
+  const [renderMetaByPair, setRenderMetaByPair] = useState<
+    Record<
+      string,
+      { cacheSource: PrivacyPerfStats["cacheSource"]; latencyMs: number; jobId: string }
+    >
+  >({});
 
   useEffect(() => {
     void getAllCachedImagesFromIdb().then((cached) => {
@@ -357,13 +378,32 @@ export default function StyleAIStudioPage() {
     ? clientTryOnCache.find((item) => item.pairKey === currentPairKey)
     : undefined;
 
+  const verifiedShowcaseMatch: VerifiedShowcaseItem | null =
+    selectedSampleId && !faceBlurEnabled
+      ? VERIFIED_SHOWCASE_ITEMS.find(
+          (item) =>
+            item.modelId === selectedSampleId && item.garmentId === selectedGarment.id
+        ) ?? null
+      : null;
+
   const tryOnResult: TryOnResponse | null =
     currentPairKey && activeRender?.pairKey === currentPairKey
       ? activeRender.response
       : cachedForCurrentPair
       ? {
-          resultImageUrl: cachedForCurrentPair.resultImageUrl,
+          resultImageUrl:
+            idbImages[currentPairKey ?? ""] ??
+            idbImages[cachedForCurrentPair.resultImageUrl] ??
+            cachedForCurrentPair.resultImageUrl,
           jobId: cachedForCurrentPair.jobId,
+          latencyMs: 0,
+          cached: true,
+          mode: "live"
+        }
+      : verifiedShowcaseMatch
+      ? {
+          resultImageUrl: verifiedShowcaseMatch.resultImageUrl,
+          jobId: verifiedShowcaseMatch.jobId,
           latencyMs: 0,
           cached: true,
           mode: "live"
@@ -423,6 +463,9 @@ export default function StyleAIStudioPage() {
     setFaceBlurEnabled(false);
     setFaceBlurMethod(null);
     setExifStripped(false);
+    setUploadStats(null);
+    setRenderMetaByPair({});
+    setCompareSelectedIds([]);
     setOpenInlinePicker(null);
     setErrorMessage(null);
     try {
@@ -442,6 +485,7 @@ export default function StyleAIStudioPage() {
   const handleSelectSampleModel = (model: SampleModel) => {
     setRawPersonImage(model.imageUrl);
     setExifStripped(false);
+    setUploadStats(null);
     setSelectedSampleId(model.id);
     setConsentConfirmed(true);
     setChainedFromRender(false);
@@ -461,10 +505,11 @@ export default function StyleAIStudioPage() {
     setErrorMessage(null);
 
     try {
-      const cleanDataUrl = await stripExifFromFile(file);
-      setRawPersonImage(cleanDataUrl);
+      const stats = await stripExifWithStats(file);
+      setRawPersonImage(stats.cleanDataUrl);
+      setUploadStats(stats);
       setExifStripped(true);
-      await applyPrivacyMaskIfNeeded(cleanDataUrl, faceBlurEnabled);
+      await applyPrivacyMaskIfNeeded(stats.cleanDataUrl, faceBlurEnabled);
     } catch (err) {
       setErrorMessage(
         err instanceof Error ? err.message : "Failed to process uploaded photo safely."
@@ -573,6 +618,29 @@ export default function StyleAIStudioPage() {
     }
     const pairKey = buildPairKey(personImage, selectedGarment.imageUrl);
 
+    if (verifiedShowcaseMatch) {
+      setActiveRender({
+        pairKey,
+        response: {
+          resultImageUrl: verifiedShowcaseMatch.resultImageUrl,
+          jobId: verifiedShowcaseMatch.jobId,
+          latencyMs: 0,
+          cached: true,
+          mode: "live"
+        }
+      });
+      setRenderMetaByPair((prev) => ({
+        ...prev,
+        [pairKey]: {
+          cacheSource: "showcase-static",
+          latencyMs: 0,
+          jobId: verifiedShowcaseMatch.jobId
+        }
+      }));
+      studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+      return;
+    }
+
     const existingCached = clientTryOnCache.find((item) => item.pairKey === pairKey);
     if (existingCached) {
       const resolvedUrl =
@@ -589,6 +657,14 @@ export default function StyleAIStudioPage() {
           mode: "live"
         }
       });
+      setRenderMetaByPair((prev) => ({
+        ...prev,
+        [pairKey]: {
+          cacheSource: "indexeddb-hit",
+          latencyMs: 0,
+          jobId: existingCached.jobId
+        }
+      }));
       triggerAutoSaveFeedback(existingCached.resultImageUrl, personImage);
       studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
       return;
@@ -627,6 +703,14 @@ export default function StyleAIStudioPage() {
           resultImageUrl: displayResultUrl
         }
       });
+      setRenderMetaByPair((prev) => ({
+        ...prev,
+        [pairKey]: {
+          cacheSource: data.cached ? "server-cache" : "live-api",
+          latencyMs: data.latencyMs,
+          jobId: data.jobId
+        }
+      }));
 
       if (data.mode === "live" && data.resultImageUrl && !incognitoMode) {
         if (data.resultDataUrl) {
@@ -726,6 +810,121 @@ export default function StyleAIStudioPage() {
   const handleDeleteLookbookEntry = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
     writeLookbookStorage(lookbook.filter((item) => item.id !== id));
+    setCompareSelectedIds((prev) => prev.filter((itemId) => itemId !== id));
+  };
+
+  const handleOpenVerifiedShowcase = (item: VerifiedShowcaseItem) => {
+    const model = SAMPLE_MODELS.find((m) => m.id === item.modelId);
+    const garment = CURATED_CATALOG.find((g) => g.id === item.garmentId);
+    if (!model || !garment) return;
+    setRawPersonImage(model.imageUrl);
+    setPersonImage(model.imageUrl);
+    setSelectedSampleId(model.id);
+    setSelectedGarment(garment);
+    setFaceBlurEnabled(false);
+    setFaceBlurMethod(null);
+    setExifStripped(false);
+    setUploadStats(null);
+    setConsentConfirmed(true);
+    setChainedFromRender(false);
+    setOpenInlinePicker(null);
+    setErrorMessage(null);
+    const pairKey = buildPairKey(model.imageUrl, garment.imageUrl);
+    setActiveRender({
+      pairKey,
+      response: {
+        resultImageUrl: item.resultImageUrl,
+        jobId: item.jobId,
+        latencyMs: 0,
+        cached: true,
+        mode: "live"
+      }
+    });
+    setRenderMetaByPair((prev) => ({
+      ...prev,
+      [pairKey]: {
+        cacheSource: "showcase-static",
+        latencyMs: 0,
+        jobId: item.jobId
+      }
+    }));
+    studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const toggleCompareSelection = (id: string, e: React.MouseEvent) => {
+    e.stopPropagation();
+    setCompareSelectedIds((prev) => {
+      if (prev.includes(id)) {
+        return prev.filter((itemId) => itemId !== id);
+      }
+      if (prev.length >= 3) {
+        return [...prev.slice(1), id];
+      }
+      return [...prev, id];
+    });
+  };
+
+  const openVerifiedComparison = () => {
+    const mapped: ComparableLook[] = VERIFIED_SHOWCASE_ITEMS.map((item) => {
+      const garment =
+        CURATED_CATALOG.find((g) => g.id === item.garmentId) ?? CURATED_CATALOG[0];
+      const { unitPrice, aiDiscountApplied } = getEffectiveGarmentPrice(garment);
+      return {
+        id: item.id,
+        source: "verified",
+        title: garment.name,
+        modelLabel: item.modelName,
+        occasion: item.occasion,
+        imageUrl: item.resultImageUrl,
+        personImageUrl: item.personImageUrl,
+        garment,
+        price: unitPrice,
+        originalPrice: garment.price,
+        aiDiscountApplied,
+        metaLabel: `${(item.recordedLatencyMs / 1000).toFixed(1)}s live`,
+        cacheBadge: `0ms · ${(item.recordedLatencyMs / 1000).toFixed(1)}s live`
+      };
+    });
+    setCompareModalLooks(mapped);
+  };
+
+  const openSavedComparison = () => {
+    const chosen = lookbook.filter((entry) => compareSelectedIds.includes(entry.id));
+    if (chosen.length === 0) return;
+    const mapped: ComparableLook[] = chosen.map((entry) => {
+      const { unitPrice, aiDiscountApplied } = getEffectiveGarmentPrice(entry.garment);
+      const modelMatch = SAMPLE_MODELS.find((m) => m.imageUrl === entry.personImageUrl);
+      return {
+        id: entry.id,
+        source: "saved",
+        title: entry.garment.name,
+        modelLabel: modelMatch?.name ?? "Your Photo",
+        occasion: entry.occasion,
+        imageUrl: idbImages[entry.resultImageUrl] ?? entry.resultImageUrl,
+        personImageUrl: entry.personImageUrl,
+        garment: entry.garment,
+        price: unitPrice,
+        originalPrice: entry.garment.price,
+        aiDiscountApplied,
+        metaLabel: entry.createdAt,
+        cacheBadge: "0ms · 14d Cache"
+      };
+    });
+    setCompareModalLooks(mapped);
+  };
+
+  const handleOpenCompareLookInSlider = (look: ComparableLook) => {
+    if (look.source === "verified") {
+      const found = VERIFIED_SHOWCASE_ITEMS.find((v) => v.id === look.id);
+      if (found) {
+        handleOpenVerifiedShowcase(found);
+        return;
+      }
+    }
+    const foundSaved = lookbook.find((entry) => entry.id === look.id);
+    if (foundSaved) {
+      handleRestoreFromLookbook(foundSaved);
+    }
   };
 
   const totalBagCount = cart.reduce((sum, item) => sum + item.quantity, 0);
@@ -1024,8 +1223,8 @@ export default function StyleAIStudioPage() {
           </div>
 
           {/* Interactive 4-Step Progress Pill + Counters */}
-          <div className="flex items-center gap-3">
-            <div className="hidden lg:flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-800/90 bg-neutral-900/75 px-3 py-1.5 text-[11px]">
+          <div className="flex items-center gap-1.5 sm:gap-2.5">
+            <div className="hidden xl:flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-800/90 bg-neutral-900/75 px-3 py-1.5 text-[11px]">
               {[
                 { step: 1, label: "Model" },
                 { step: 2, label: "Stylist" },
@@ -1100,6 +1299,17 @@ export default function StyleAIStudioPage() {
                   <span className="hidden md:inline">Purge</span>
                 </>
               )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setIsBrandsModalOpen(true)}
+              aria-label="For Brands — Embed Widget and ROI Calculator"
+              title="For Brands: Drop-in Embed Widget & ROI Calculator"
+              className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-neutral-800 bg-neutral-900 px-2 py-1.5 text-xs font-medium text-neutral-300 transition hover:border-violet-500/50 hover:bg-violet-500/10 hover:text-violet-200 sm:px-3 sm:py-1"
+            >
+              <Store className="h-3.5 w-3.5 text-violet-400" />
+              <span className="hidden md:inline">For Brands</span>
             </button>
 
             <span
@@ -1613,20 +1823,108 @@ export default function StyleAIStudioPage() {
               )}
             </section>
 
+            {/* Instant Verified Showcase (0ms · Real Clothsy AI Renders) */}
+            <section
+              onMouseMove={handleCardMouseMove}
+              className="spotlight-card rounded-2xl border border-emerald-500/25 bg-neutral-900/60 p-4 transition-colors hover:border-emerald-500/40"
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
+                    <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-neutral-200">
+                      Instant Verified Showcase
+                    </h2>
+                  </div>
+                  <p className="mt-0.5 text-[10px] text-neutral-400">
+                    Real Clothsy AI renders &middot; 0ms &middot; 0 credits
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={openVerifiedComparison}
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-500/20"
+                >
+                  <Columns3 className="h-3 w-3" />
+                  Compare 3
+                </button>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2">
+                {VERIFIED_SHOWCASE_ITEMS.map((item) => {
+                  const g = CURATED_CATALOG.find((c) => c.id === item.garmentId);
+                  const isActive = tryOnResult?.resultImageUrl === item.resultImageUrl;
+                  return (
+                    <button
+                      key={item.id}
+                      type="button"
+                      onClick={() => handleOpenVerifiedShowcase(item)}
+                      title={`${item.modelName} + ${g?.name ?? "Look"} (${(item.recordedLatencyMs / 1000).toFixed(1)}s recorded)`}
+                      className={`group relative overflow-hidden rounded-xl border bg-neutral-950 text-left transition-all duration-200 ${
+                        isActive
+                          ? "-translate-y-0.5 border-emerald-400 ring-2 ring-emerald-500/35"
+                          : "border-neutral-800 hover:-translate-y-0.5 hover:border-emerald-500/50"
+                      }`}
+                    >
+                      <div className="relative aspect-[3/4] w-full overflow-hidden">
+                        <img
+                          src={item.resultImageUrl}
+                          alt={`${item.modelName} wearing ${g?.name ?? "garment"}`}
+                          className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-105"
+                        />
+                        <span className="absolute top-1 left-1 rounded-full bg-black/75 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300 backdrop-blur-sm">
+                          0ms
+                        </span>
+                        <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/85 via-black/40 to-transparent px-1.5 py-1">
+                          <p className="truncate text-[10px] font-semibold text-white">
+                            {item.modelName}
+                          </p>
+                          <p className="truncate text-[9px] text-neutral-300">
+                            {g?.category}
+                          </p>
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </section>
+
             {/* Compact Saved Lookbook in Left Column (under AI Stylist Agent) */}
             {lookbook.length > 0 && (
               <section
                 onMouseMove={handleCardMouseMove}
                 className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-4 animate-fade-slide-up"
               >
-                <div className="mb-3 flex items-center justify-between">
+                <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5">
                     <Bookmark className="h-3.5 w-3.5 text-violet-400" />
                     <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-200">
                       Saved Lookbook ({lookbook.length})
                     </h2>
                   </div>
-                  <span className="text-[11px] text-neutral-500">Auto-saved &middot; click to view</span>
+                  {lookbook.length >= 2 ? (
+                    <button
+                      type="button"
+                      onClick={openSavedComparison}
+                      disabled={compareSelectedIds.length < 2}
+                      title={
+                        compareSelectedIds.length < 2
+                          ? "Tick 2 or 3 saved looks to compare side by side"
+                          : "Open side-by-side comparison"
+                      }
+                      className={`inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[10px] font-semibold transition ${
+                        compareSelectedIds.length >= 2
+                          ? "border-violet-400 bg-violet-600/20 text-violet-100 hover:bg-violet-600/35"
+                          : "border-neutral-800 bg-neutral-950 text-neutral-500 cursor-not-allowed"
+                      }`}
+                    >
+                      <Columns3 className="h-3 w-3" />
+                      Compare ({compareSelectedIds.length}/3)
+                    </button>
+                  ) : (
+                    <span className="text-[11px] text-neutral-500">Auto-saved &middot; click</span>
+                  )}
                 </div>
 
                 <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
@@ -1637,6 +1935,7 @@ export default function StyleAIStudioPage() {
                       tryOnResult?.resultImageUrl === resolvedThumbUrl ||
                       tryOnResult?.resultImageUrl === entry.resultImageUrl;
                     const isExpiredImage = Boolean(brokenLookbookIds[entry.id]);
+                    const isPickedForCompare = compareSelectedIds.includes(entry.id);
                     return (
                       <div
                         key={entry.id}
@@ -1653,6 +1952,8 @@ export default function StyleAIStudioPage() {
                         className={`group relative cursor-pointer overflow-hidden rounded-xl border bg-neutral-950 transition-all duration-200 ${
                           isCurrentlyViewing
                             ? "-translate-y-0.5 border-violet-500 ring-2 ring-violet-500/40"
+                            : isPickedForCompare
+                            ? "border-fuchsia-400 ring-2 ring-fuchsia-500/30"
                             : "border-neutral-800 hover:-translate-y-0.5 hover:border-violet-500/60"
                         }`}
                       >
@@ -1680,6 +1981,21 @@ export default function StyleAIStudioPage() {
                             View
                           </span>
                         </div>
+                        {lookbook.length >= 2 && (
+                          <button
+                            type="button"
+                            onClick={(e) => toggleCompareSelection(entry.id, e)}
+                            aria-label={`Select ${entry.garment.name} for comparison`}
+                            title="Select to compare (up to 3)"
+                            className={`absolute top-1 left-1 flex h-5 w-5 items-center justify-center rounded-md border backdrop-blur-sm transition ${
+                              isPickedForCompare
+                                ? "border-fuchsia-300 bg-fuchsia-500 text-neutral-950"
+                                : "border-white/25 bg-black/65 text-transparent hover:border-violet-400"
+                            }`}
+                          >
+                            <Check className="h-3 w-3 stroke-[3]" />
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={(e) => handleDeleteLookbookEntry(entry.id, e)}
@@ -1996,7 +2312,9 @@ export default function StyleAIStudioPage() {
                     <span className="inline-flex items-center gap-1.5 text-emerald-400">
                       <CheckCircle2 className="h-3.5 w-3.5" />
                       {tryOnResult.mode === "live"
-                        ? "Clothsy AI Live Render"
+                        ? verifiedShowcaseMatch
+                          ? "Clothsy AI Verified Render"
+                          : "Clothsy AI Live Render"
                         : "Demo Preview Mode (Add CLOTHSY_API_KEY in Environment Variables for live render)"}
                     </span>
                     <span>
@@ -2004,6 +2322,71 @@ export default function StyleAIStudioPage() {
                       {tryOnResult.cached ? "(Cached · 0 credits used)" : ""}
                     </span>
                   </div>
+
+                  {/* Privacy & Performance Engineering Receipt */}
+                  {currentPairKey && (() => {
+                    const pairMeta = renderMetaByPair[currentPairKey];
+                    const cacheSource: PrivacyPerfStats["cacheSource"] = pairMeta
+                      ? pairMeta.cacheSource
+                      : verifiedShowcaseMatch
+                      ? "showcase-static"
+                      : tryOnResult.cached
+                      ? "indexeddb-hit"
+                      : "live-api";
+                    return (
+                      <PrivacyPerfReceipt
+                        stats={{
+                          exifStripped,
+                          isUploadedPhoto: Boolean(uploadStats && !selectedSampleId),
+                          originalBytes: uploadStats?.originalBytes,
+                          cleanedBytes: uploadStats?.cleanedBytes,
+                          savedPct: uploadStats?.savedPct,
+                          latencyMs: pairMeta?.latencyMs ?? tryOnResult.latencyMs,
+                          cacheSource,
+                          incognitoMode,
+                          jobId: pairMeta?.jobId ?? tryOnResult.jobId
+                        }}
+                      />
+                    );
+                  })()}
+
+                  {/* Honest AI Fidelity Audit (Verified Showcase Renders) */}
+                  {verifiedShowcaseMatch && (
+                    <div className="mx-auto max-w-[460px] rounded-xl border border-neutral-800/90 bg-neutral-950/75 p-3 text-[11px] animate-fade-slide-up">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <span className="font-semibold text-neutral-200">
+                          Honest AI Fidelity Audit
+                        </span>
+                        <span className="font-mono text-[10px] text-neutral-500">
+                          Recorded {(verifiedShowcaseMatch.recordedLatencyMs / 1000).toFixed(1)}s live
+                        </span>
+                      </div>
+                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                        <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2">
+                          <p className="mb-1 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
+                            <CheckCircle2 className="h-3 w-3" />
+                            Preserved Accurately
+                          </p>
+                          <ul className="space-y-1 text-[10px] leading-snug text-neutral-300">
+                            {verifiedShowcaseMatch.audit.kept.map((note) => (
+                              <li key={note}>&bull; {note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                        <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2">
+                          <p className="mb-1 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300">
+                            <AlertTriangle className="h-3 w-3" />
+                            Observed Quirks
+                          </p>
+                          <ul className="space-y-1 text-[10px] leading-snug text-neutral-300">
+                            {verifiedShowcaseMatch.audit.quirks.map((note) => (
+                              <li key={note}>&bull; {note}</li>
+                            ))}
+                          </ul>
+                        </div>
+                      </div>
+                    </div>
+                  )}
 
                   {/* Fit-Verified Add to Shopping Bag Conversion Bar */}
                   {(() => {
@@ -2386,6 +2769,63 @@ export default function StyleAIStudioPage() {
           </div>
         </div>
       </main>
+
+      {/* Clean Minimal Footer with B2B & Privacy Quick Links */}
+      <footer className="mt-8 border-t border-neutral-800/80 bg-neutral-950/80">
+        <div className="mx-auto flex max-w-7xl flex-col items-center justify-between gap-3 px-4 py-5 text-xs text-neutral-400 sm:flex-row sm:px-6">
+          <div className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1 sm:justify-start">
+            <span className="font-semibold text-neutral-200">StyleAI Studio</span>
+            <span className="text-neutral-700">&middot;</span>
+            <span>0B Server Photo Retention &middot; EXIF Stripped Client-Side</span>
+            <span className="text-neutral-700">&middot;</span>
+            <span>Powered by Clothsy AI</span>
+          </div>
+          <div className="flex flex-wrap items-center justify-center gap-2">
+            <button
+              type="button"
+              onClick={openVerifiedComparison}
+              className="inline-flex items-center gap-1.5 rounded-full border border-neutral-800 bg-neutral-900 px-3 py-1.5 text-[11px] font-medium text-neutral-200 transition hover:border-emerald-500/50 hover:text-emerald-200"
+            >
+              <Columns3 className="h-3.5 w-3.5 text-emerald-400" />
+              Compare Verified Looks
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsBrandsModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-full border border-violet-500/35 bg-violet-500/10 px-3 py-1.5 text-[11px] font-medium text-violet-200 transition hover:border-violet-400 hover:bg-violet-500/20"
+            >
+              <Store className="h-3.5 w-3.5" />
+              For Brands: Embed Widget &amp; ROI
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <BrandsModal
+        isOpen={isBrandsModalOpen}
+        onClose={() => setIsBrandsModalOpen(false)}
+        defaultGarmentId={selectedGarment.id}
+      />
+
+      <CompareLooksModal
+        isOpen={Boolean(compareModalLooks && compareModalLooks.length > 0)}
+        looks={compareModalLooks ?? []}
+        onClose={() => setCompareModalLooks(null)}
+        onOpenInSlider={handleOpenCompareLookInSlider}
+        onAddToBag={(look) => {
+          handleAddToBag(look.garment, selectedSize, look.imageUrl);
+          setCompareModalLooks(null);
+        }}
+        onRemoveSaved={(lookId) => {
+          writeLookbookStorage(lookbook.filter((item) => item.id !== lookId));
+          setCompareSelectedIds((prev) => prev.filter((id) => id !== lookId));
+          setCompareModalLooks((prev) => {
+            if (!prev) return null;
+            const next = prev.filter((item) => item.id !== lookId);
+            return next.length > 0 ? next : null;
+          });
+        }}
+      />
 
       {/* Enlarged Model Preview Lightbox Modal with Prev/Next & Thumbnail Strip */}
       {previewModel && (() => {

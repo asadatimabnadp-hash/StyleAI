@@ -44,11 +44,22 @@ function getScaledDimensions(width: number, height: number): { width: number; he
   };
 }
 
+export interface ExifStripResult {
+  cleanDataUrl: string;
+  originalBytes: number;
+  cleanedBytes: number;
+  savedPct: number;
+  width: number;
+  height: number;
+}
+
 /**
  * Re-encodes an uploaded File through an HTML5 Canvas to strip 100% of EXIF,
- * GPS coordinates, device serials, and timestamps locally on the user's device.
+ * GPS coordinates, device serials, and timestamps locally on the user's device,
+ * and returns real byte-size reduction stats.
  */
-export async function stripExifFromFile(file: File): Promise<string> {
+export async function stripExifWithStats(file: File): Promise<ExifStripResult> {
+  const originalBytes = file.size;
   const rawDataUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = () => {
@@ -70,11 +81,41 @@ export async function stripExifFromFile(file: File): Promise<string> {
 
   const ctx = canvas.getContext("2d");
   if (!ctx) {
-    return rawDataUrl;
+    return {
+      cleanDataUrl: rawDataUrl,
+      originalBytes,
+      cleanedBytes: originalBytes,
+      savedPct: 0,
+      width,
+      height
+    };
   }
 
   ctx.drawImage(img, 0, 0, width, height);
-  return canvas.toDataURL("image/jpeg", 0.92);
+  const cleanDataUrl = canvas.toDataURL("image/jpeg", 0.9);
+  const base64Part = cleanDataUrl.split(",")[1] ?? "";
+  const padding = base64Part.endsWith("==") ? 2 : base64Part.endsWith("=") ? 1 : 0;
+  const cleanedBytes = Math.max(1, Math.floor((base64Part.length * 3) / 4) - padding);
+  const savedPct =
+    originalBytes > 0 ? Math.max(0, Math.round(((originalBytes - cleanedBytes) / originalBytes) * 100)) : 0;
+
+  return {
+    cleanDataUrl,
+    originalBytes,
+    cleanedBytes,
+    savedPct,
+    width,
+    height
+  };
+}
+
+/**
+ * Re-encodes an uploaded File through an HTML5 Canvas to strip 100% of EXIF,
+ * GPS coordinates, device serials, and timestamps locally on the user's device.
+ */
+export async function stripExifFromFile(file: File): Promise<string> {
+  const result = await stripExifWithStats(file);
+  return result.cleanDataUrl;
 }
 
 function detectFaceBoxBySkinTone(
