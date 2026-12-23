@@ -282,6 +282,12 @@ function mapClothsyError(err: unknown): TryOnServiceError {
   return new TryOnServiceError(friendlyMessage(err), 500);
 }
 
+export function hasCachedTryOn(request: TryOnRequest): boolean {
+  const cacheKey = buildCacheKey(request);
+  const cached = tryOnCache.get(cacheKey);
+  return Boolean(cached && cached.expiresAt > Date.now());
+}
+
 export async function runVirtualTryOn(request: TryOnRequest): Promise<TryOnResponse> {
   const startedAt = Date.now();
   const cacheKey = buildCacheKey(request);
