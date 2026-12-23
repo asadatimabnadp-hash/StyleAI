@@ -1201,14 +1201,14 @@ export default function StyleAIStudioPage() {
 
       {/* Top Navigation */}
       <header className="sticky top-0 z-30 border-b border-neutral-800/80 bg-neutral-950/80 backdrop-blur-xl">
-        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-4 py-3.5 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2.5 sm:gap-3">
+        <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-3.5 sm:px-6">
+          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
             <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-gradient-to-br from-violet-500 to-fuchsia-600 text-white shadow-lg shadow-violet-500/25 transition-transform duration-300 hover:scale-105 sm:h-10 sm:w-10">
               <Sparkles className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
             <div className="min-w-0">
               <div className="flex items-center gap-2">
-                <h1 className="whitespace-nowrap text-base font-semibold tracking-tight text-white sm:text-lg">
+                <h1 className="whitespace-nowrap text-sm font-semibold tracking-tight text-white sm:text-lg">
                   StyleAI Studio
                 </h1>
                 <span className="hidden sm:inline-flex items-center gap-1 rounded-full border border-violet-500/30 bg-violet-500/10 px-2 py-0.5 text-[10px] font-medium text-violet-300">
