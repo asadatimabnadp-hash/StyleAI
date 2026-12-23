@@ -7,6 +7,10 @@ An AI personal stylist and live virtual try-on boutique built for **HackTheFashi
 
 ## Features
 
+- **Instant Verified Showcase & Honest AI Fidelity Audit:** Three real Clothsy AI renders (`Maya`, `Liam`, `Zoe`) bundled locally in `public/showcase/` with recorded `jobId` and latency for instant 0ms Before/After previews (0 API credits spent), each paired with transparent **What Held Well** and **Observed AI Quirks** notes.
+- **For Brands (`ROI Calculator` & Live `/embed` Widget):** B2B modal featuring a return-rate & conservative CO₂e impact simulator (`1.8 kg CO₂e`/avoided return) plus a working, drop-in embeddable merchant widget (`public/embed.js` + `/embed`) with Dark/Light themes, copyable `<script>`/`<iframe>` snippets, and a live `postMessage` event log (`styleai:size-selected`, `styleai:tryon-preview`, `styleai:add-to-bag`).
+- **Side-by-Side Compare Looks (2–3):** Compare verified or saved lookbook renders side by side with a `Best Value` highlight, one-click `Open Slider`, `+ Bag`, and horizontal mobile swipe.
+- **Expandable Privacy & Performance Receipt:** Compact telemetry bar directly beneath each comparison slider confirming `EXIF/GPS Stripped` (with real KB & `%` payload savings), `0B Server Storage`, cache status (`14d IndexedDB HIT` / `Verified Cache HIT` / `Edge Cache HIT` / `Live API MISS`), latency, credits, and `jobId`.
 - **Unified Boutique Visuals (9 Studio Models & 43 Garments):** Diverse, consented sample portraits and a 43-piece ghost-mannequin catalog photographed under a consistent pastel-bokeh style guide (`docs/CATALOG_STYLE_GUIDE.md`), complete with **Preview Lightboxes** (thumbnail strip & Previous/Next navigation, scoped to the active category for garments).
 - **Honest On-Device Privacy Shield:**
   - Automatic client-side **EXIF & GPS metadata stripping** via HTML5 Canvas before upload.
@@ -17,6 +21,7 @@ An AI personal stylist and live virtual try-on boutique built for **HackTheFashi
 - **Dual-Mode Comparison Slider:** Smooth auto-reveal sweep plus interactive **Left / Right** and **Top / Bottom** drag comparison modes.
 - **Proactive "Layer Next Piece" & Shopping Bag:** Context-aware outerwear recommendations beneath live base-layer try-ons (`tops`, `knitwear`, `loungewear`), paired with a header **Shopping Bag** popover featuring inline size selection (`XS–XL`), AI Pick savings, and a demo checkout flow.
 - **Persistent Closet & Lookbook:** Save custom garments to `My Closet` and reopen past looks from the Saved Lookbook, all backed by a strict Responsible AI consent & no-minors gate.
+- **Abuse & Credit Protection:** Server-side origin validation, signed `HttpOnly` visitor quota cookies, IP cap, cooldown throttling, and configurable `CLOTHSY_RESERVE_FLOOR` protection so cached looks remain free and judging credits stay preserved.
 
 ## Tech Stack
 
