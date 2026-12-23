@@ -1,13 +1,15 @@
 "use client";
 
-import React, { useEffect, useState, useSyncExternalStore } from "react";
+import React, { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import {
   Check,
+  ChevronDown,
   Code2,
   Copy,
   ExternalLink,
   Leaf,
   PackageMinus,
+  Sparkles,
   Store,
   Terminal,
   TrendingUp,
@@ -49,6 +51,8 @@ export function BrandsModal({ isOpen, onClose, defaultGarmentId }: BrandsModalPr
   const [embedTheme, setEmbedTheme] = useState<"dark" | "light">("dark");
   const [copiedKey, setCopiedKey] = useState<"script" | "iframe" | null>(null);
   const [eventLogs, setEventLogs] = useState<WidgetEventLog[]>([]);
+  const [pickerOpen, setPickerOpen] = useState<boolean>(false);
+  const pickerRef = useRef<HTMLDivElement | null>(null);
   const origin = useSyncExternalStore(
     () => () => {},
     () => window.location.origin,
@@ -94,11 +98,28 @@ export function BrandsModal({ isOpen, onClose, defaultGarmentId }: BrandsModalPr
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") {
+        if (pickerOpen) {
+          setPickerOpen(false);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, pickerOpen, onClose]);
+
+  useEffect(() => {
+    if (!pickerOpen) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (pickerRef.current && !pickerRef.current.contains(e.target as Node)) {
+        setPickerOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, [pickerOpen]);
 
   if (!isOpen) return null;
 
@@ -198,7 +219,7 @@ export function BrandsModal({ isOpen, onClose, defaultGarmentId }: BrandsModalPr
         </div>
 
         {/* Body */}
-        <div className="overflow-y-auto p-4 sm:p-6">
+        <div className="dark-scroll overflow-y-auto p-4 sm:p-6">
           {activeTab === "roi" ? (
             <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
               {/* Left: Sliders & Presets */}
@@ -427,31 +448,142 @@ export function BrandsModal({ isOpen, onClose, defaultGarmentId }: BrandsModalPr
                   </div>
                 </div>
 
-                <select
-                  value={embedGarmentId}
-                  onChange={(e) => setEmbedGarmentId(e.target.value)}
-                  aria-label="Select garment for embedded widget preview"
-                  className="w-full rounded-xl border border-neutral-800 bg-neutral-900 px-3 py-2 text-xs text-neutral-100 focus:border-violet-500 focus:outline-none"
-                >
-                  {[
-                    ...CURATED_CATALOG.filter((item) =>
-                      VERIFIED_SHOWCASE_ITEMS.some((v) => v.garmentId === item.id)
-                    ),
-                    ...CURATED_CATALOG.filter(
-                      (item) => !VERIFIED_SHOWCASE_ITEMS.some((v) => v.garmentId === item.id)
-                    ).slice(0, 12)
-                  ].map((item) => {
-                    const isVerified = VERIFIED_SHOWCASE_ITEMS.some(
-                      (v) => v.garmentId === item.id
-                    );
+                {/* Custom Dark-Luxe Garment Picker */}
+                {(() => {
+                  const verifiedGarments = CURATED_CATALOG.filter((item) =>
+                    VERIFIED_SHOWCASE_ITEMS.some((v) => v.garmentId === item.id)
+                  );
+                  const catalogGarments = CURATED_CATALOG.filter(
+                    (item) => !VERIFIED_SHOWCASE_ITEMS.some((v) => v.garmentId === item.id)
+                  ).slice(0, 12);
+                  const activeGarment =
+                    CURATED_CATALOG.find((g) => g.id === embedGarmentId) ??
+                    verifiedGarments[0] ??
+                    CURATED_CATALOG[0];
+                  const activeIsVerified = VERIFIED_SHOWCASE_ITEMS.some(
+                    (v) => v.garmentId === activeGarment.id
+                  );
+
+                  const renderOption = (item: (typeof CURATED_CATALOG)[number], isVerified: boolean) => {
+                    const selected = item.id === embedGarmentId;
                     return (
-                      <option key={item.id} value={item.id}>
-                        {isVerified ? "★ [Verified Try-On] " : ""}
-                        {item.name} — {item.brand} (${item.price})
-                      </option>
+                      <button
+                        key={item.id}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        onClick={() => {
+                          setEmbedGarmentId(item.id);
+                          setPickerOpen(false);
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-2.5 py-2 text-left transition ${
+                          selected
+                            ? "bg-violet-600/20 text-white ring-1 ring-inset ring-violet-500/45"
+                            : "text-neutral-200 hover:bg-neutral-900"
+                        }`}
+                      >
+                        <img
+                          src={item.imageUrl}
+                          alt={item.name}
+                          className="h-10 w-8 shrink-0 rounded-lg border border-neutral-800 object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-medium text-white">
+                              {item.name}
+                            </span>
+                            {isVerified && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                Verified
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[10px] text-neutral-400">
+                            {item.brand} &middot; {item.color}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <span className="font-mono text-[11px] font-semibold text-violet-300">
+                            ${item.price}
+                          </span>
+                          {selected && <Check className="h-3.5 w-3.5 text-violet-300" />}
+                        </div>
+                      </button>
                     );
-                  })}
-                </select>
+                  };
+
+                  return (
+                    <div ref={pickerRef} className="relative">
+                      <button
+                        type="button"
+                        onClick={() => setPickerOpen((prev) => !prev)}
+                        aria-haspopup="listbox"
+                        aria-expanded={pickerOpen}
+                        aria-label="Select garment for embedded widget preview"
+                        className={`flex w-full items-center gap-2.5 rounded-2xl border bg-neutral-900/85 px-2.5 py-2 text-left transition ${
+                          pickerOpen
+                            ? "border-violet-500/70 ring-2 ring-violet-500/20"
+                            : "border-neutral-800 hover:border-neutral-700"
+                        }`}
+                      >
+                        <img
+                          src={activeGarment.imageUrl}
+                          alt={activeGarment.name}
+                          className="h-10 w-8 shrink-0 rounded-lg border border-neutral-700/80 object-cover"
+                        />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-xs font-semibold text-white">
+                              {activeGarment.name}
+                            </span>
+                            {activeIsVerified && (
+                              <span className="inline-flex shrink-0 items-center gap-0.5 rounded-full border border-emerald-500/35 bg-emerald-500/10 px-1.5 py-0.5 text-[9px] font-semibold text-emerald-300">
+                                <Sparkles className="h-2.5 w-2.5" />
+                                Verified
+                              </span>
+                            )}
+                          </div>
+                          <p className="truncate text-[10px] text-neutral-400">
+                            {activeGarment.brand} &middot; {activeGarment.color}
+                          </p>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2 pr-1">
+                          <span className="font-mono text-xs font-semibold text-violet-300">
+                            ${activeGarment.price}
+                          </span>
+                          <ChevronDown
+                            className={`h-4 w-4 text-neutral-400 transition-transform duration-200 ${
+                              pickerOpen ? "rotate-180 text-violet-300" : ""
+                            }`}
+                          />
+                        </div>
+                      </button>
+
+                      {pickerOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Available garments"
+                          className="dark-scroll absolute right-0 left-0 z-30 mt-2 max-h-[300px] overflow-y-auto rounded-2xl border border-neutral-700/80 bg-neutral-950/95 p-2 shadow-2xl shadow-black/80 backdrop-blur-xl animate-fade-slide-up"
+                        >
+                          <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">
+                            Instant Verified Try-On
+                          </p>
+                          <div className="space-y-1">
+                            {verifiedGarments.map((item) => renderOption(item, true))}
+                          </div>
+                          <div className="my-2 border-t border-neutral-800/80" />
+                          <p className="px-2 pb-1.5 text-[10px] font-semibold uppercase tracking-wider text-neutral-500">
+                            Catalog Preview
+                          </p>
+                          <div className="space-y-1">
+                            {catalogGarments.map((item) => renderOption(item, false))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })()}
 
                 <div className="overflow-hidden rounded-2xl border border-neutral-800 bg-neutral-900/50">
                   <iframe
@@ -486,9 +618,19 @@ export function BrandsModal({ isOpen, onClose, defaultGarmentId }: BrandsModalPr
                       Live <code className="font-mono text-[11px] text-emerald-300">postMessage</code>{" "}
                       Event Log
                     </span>
-                    <span className="text-[10px] text-neutral-500">
-                      Interact with preview to emit events
-                    </span>
+                    {eventLogs.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => setEventLogs([])}
+                        className="rounded-md px-2 py-0.5 text-[10px] text-neutral-400 transition hover:bg-neutral-800 hover:text-neutral-200"
+                      >
+                        Clear
+                      </button>
+                    ) : (
+                      <span className="text-[10px] text-neutral-500">
+                        Interact with preview to emit events
+                      </span>
+                    )}
                   </div>
                   {eventLogs.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-neutral-800 bg-neutral-950/60 px-3 py-3 text-[11px] text-neutral-500">
@@ -587,7 +729,7 @@ function SnippetCard({ title, code, copied, onCopy }: SnippetCardProps) {
           )}
         </button>
       </div>
-      <pre className="overflow-x-auto bg-neutral-950 p-3 font-mono text-[10px] leading-relaxed text-neutral-300">
+      <pre className="dark-scroll overflow-x-auto bg-neutral-950 p-3 font-mono text-[10px] leading-relaxed text-neutral-300">
         <code>{code}</code>
       </pre>
     </div>

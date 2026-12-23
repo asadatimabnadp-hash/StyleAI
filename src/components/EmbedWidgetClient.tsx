@@ -96,7 +96,7 @@ export function EmbedWidgetClient({ garment, theme }: EmbedWidgetClientProps) {
       }`}
     >
       <div
-        className={`flex w-full max-w-[440px] flex-col gap-3 rounded-2xl border p-3.5 shadow-xl ${surface}`}
+        className={`flex w-full max-w-[440px] flex-col gap-2.5 rounded-2xl border p-3 shadow-xl ${surface}`}
       >
         {/* Widget Header */}
         <div className="flex items-center justify-between gap-2">
@@ -126,7 +126,9 @@ export function EmbedWidgetClient({ garment, theme }: EmbedWidgetClientProps) {
 
         {/* Product Visual */}
         <div
-          className={`relative aspect-[4/3] max-h-[290px] w-full overflow-hidden rounded-xl border ${cardBg}`}
+          className={`relative aspect-[4/3] w-full overflow-hidden rounded-xl border ${
+            showcaseMatch ? "max-h-[285px]" : "max-h-[245px]"
+          } ${cardBg}`}
         >
           <img
             src={previewImageUrl}

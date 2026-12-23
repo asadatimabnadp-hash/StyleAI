@@ -30,8 +30,7 @@ import {
   ChevronRight,
   Tag,
   Store,
-  Columns3,
-  AlertTriangle
+  Columns3
 } from "lucide-react";
 import { CURATED_CATALOG } from "@/lib/catalog";
 import { SAMPLE_MODELS } from "@/lib/sample-models";
@@ -2323,80 +2322,15 @@ export default function StyleAIStudioPage() {
                     </span>
                   </div>
 
-                  {/* Privacy & Performance Engineering Receipt */}
-                  {currentPairKey && (() => {
-                    const pairMeta = renderMetaByPair[currentPairKey];
-                    const cacheSource: PrivacyPerfStats["cacheSource"] = pairMeta
-                      ? pairMeta.cacheSource
-                      : verifiedShowcaseMatch
-                      ? "showcase-static"
-                      : tryOnResult.cached
-                      ? "indexeddb-hit"
-                      : "live-api";
-                    return (
-                      <PrivacyPerfReceipt
-                        stats={{
-                          exifStripped,
-                          isUploadedPhoto: Boolean(uploadStats && !selectedSampleId),
-                          originalBytes: uploadStats?.originalBytes,
-                          cleanedBytes: uploadStats?.cleanedBytes,
-                          savedPct: uploadStats?.savedPct,
-                          latencyMs: pairMeta?.latencyMs ?? tryOnResult.latencyMs,
-                          cacheSource,
-                          incognitoMode,
-                          jobId: pairMeta?.jobId ?? tryOnResult.jobId
-                        }}
-                      />
-                    );
-                  })()}
-
-                  {/* Honest AI Fidelity Audit (Verified Showcase Renders) */}
-                  {verifiedShowcaseMatch && (
-                    <div className="mx-auto max-w-[460px] rounded-xl border border-neutral-800/90 bg-neutral-950/75 p-3 text-[11px] animate-fade-slide-up">
-                      <div className="mb-2 flex items-center justify-between gap-2">
-                        <span className="font-semibold text-neutral-200">
-                          Honest AI Fidelity Audit
-                        </span>
-                        <span className="font-mono text-[10px] text-neutral-500">
-                          Recorded {(verifiedShowcaseMatch.recordedLatencyMs / 1000).toFixed(1)}s live
-                        </span>
-                      </div>
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        <div className="rounded-lg border border-emerald-500/20 bg-emerald-500/5 p-2">
-                          <p className="mb-1 inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-300">
-                            <CheckCircle2 className="h-3 w-3" />
-                            Preserved Accurately
-                          </p>
-                          <ul className="space-y-1 text-[10px] leading-snug text-neutral-300">
-                            {verifiedShowcaseMatch.audit.kept.map((note) => (
-                              <li key={note}>&bull; {note}</li>
-                            ))}
-                          </ul>
-                        </div>
-                        <div className="rounded-lg border border-amber-500/20 bg-amber-500/5 p-2">
-                          <p className="mb-1 inline-flex items-center gap-1 text-[10px] font-semibold text-amber-300">
-                            <AlertTriangle className="h-3 w-3" />
-                            Observed Quirks
-                          </p>
-                          <ul className="space-y-1 text-[10px] leading-snug text-neutral-300">
-                            {verifiedShowcaseMatch.audit.quirks.map((note) => (
-                              <li key={note}>&bull; {note}</li>
-                            ))}
-                          </ul>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Fit-Verified Add to Shopping Bag Conversion Bar */}
+                  {/* Fit-Verified Add to Shopping Bag Conversion Bar (immediately under slider) */}
                   {(() => {
                     const { unitPrice, aiDiscountApplied } =
                       getEffectiveGarmentPrice(selectedGarment);
                     return (
-                      <div className="mx-auto mt-3 flex max-w-[460px] flex-wrap items-center justify-between gap-3 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-neutral-900/95 via-violet-950/25 to-neutral-900/95 p-3.5 shadow-lg">
-                        <div className="space-y-1.5">
+                      <div className="mx-auto flex max-w-[460px] flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-violet-500/30 bg-gradient-to-r from-neutral-900/95 via-violet-950/25 to-neutral-900/95 p-3 shadow-lg">
+                        <div className="min-w-0 space-y-1.5">
                           <div className="flex flex-wrap items-center gap-2">
-                            <span className="text-xs font-semibold text-white">
+                            <span className="truncate text-xs font-semibold text-white">
                               {selectedGarment.name}
                             </span>
                             {selectedGarment.price > 0 && (
@@ -2445,7 +2379,7 @@ export default function StyleAIStudioPage() {
                               tryOnResult.resultImageUrl
                             )
                           }
-                          className="inline-flex items-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-xs font-semibold text-neutral-950 shadow-md transition hover:-translate-y-0.5 hover:bg-white"
+                          className="inline-flex shrink-0 items-center gap-2 rounded-xl bg-neutral-100 px-4 py-2.5 text-xs font-semibold text-neutral-950 shadow-md transition hover:-translate-y-0.5 hover:bg-white"
                         >
                           <ShoppingBag className="h-3.5 w-3.5 text-violet-700" />
                           <span>
@@ -2454,6 +2388,41 @@ export default function StyleAIStudioPage() {
                           </span>
                         </button>
                       </div>
+                    );
+                  })()}
+
+                  {/* Compact Toggleable Privacy Receipt & Honest AI Audit */}
+                  {currentPairKey && (() => {
+                    const pairMeta = renderMetaByPair[currentPairKey];
+                    const cacheSource: PrivacyPerfStats["cacheSource"] = pairMeta
+                      ? pairMeta.cacheSource
+                      : verifiedShowcaseMatch
+                      ? "showcase-static"
+                      : tryOnResult.cached
+                      ? "indexeddb-hit"
+                      : "live-api";
+                    return (
+                      <PrivacyPerfReceipt
+                        stats={{
+                          exifStripped,
+                          isUploadedPhoto: Boolean(uploadStats && !selectedSampleId),
+                          originalBytes: uploadStats?.originalBytes,
+                          cleanedBytes: uploadStats?.cleanedBytes,
+                          savedPct: uploadStats?.savedPct,
+                          latencyMs: pairMeta?.latencyMs ?? tryOnResult.latencyMs,
+                          cacheSource,
+                          incognitoMode,
+                          jobId: pairMeta?.jobId ?? tryOnResult.jobId
+                        }}
+                        audit={
+                          verifiedShowcaseMatch
+                            ? {
+                                recordedLatencyMs: verifiedShowcaseMatch.recordedLatencyMs,
+                                data: verifiedShowcaseMatch.audit
+                              }
+                            : null
+                        }
+                      />
                     );
                   })()}
 
