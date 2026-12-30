@@ -60,6 +60,12 @@ import { BrandsModal } from "@/components/BrandsModal";
 import { CartDrawer } from "@/components/CartDrawer";
 import { ComparableLook, CompareLooksModal } from "@/components/CompareLooksModal";
 import { PrivacyPerfReceipt, PrivacyPerfStats } from "@/components/PrivacyPerfReceipt";
+import {
+  PhotoQualityReport,
+  RenderFidelityMetrics,
+  analyzePhotoQuality,
+  computeRenderFidelityMetrics
+} from "@/lib/photo-quality";
 import { TagSelector } from "@/components/TagSelector";
 import {
   OCCASION_QUICK_TAGS,
@@ -367,6 +373,20 @@ export default function StyleAIStudioPage() {
   } | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [chainedFromRender, setChainedFromRender] = useState(false);
+  const [layerBaseSnapshot, setLayerBaseSnapshot] = useState<{
+    personImage: string;
+    rawPersonImage: string | null;
+    selectedSampleId: string | null;
+    baseGarmentName: string;
+  } | null>(null);
+  const [photoQualityEntry, setPhotoQualityEntry] = useState<{
+    src: string;
+    report: PhotoQualityReport | null;
+  } | null>(null);
+  const [fidelityEntry, setFidelityEntry] = useState<{
+    key: string;
+    metrics: RenderFidelityMetrics | null;
+  } | null>(null);
   const [justAutoSaved, setJustAutoSaved] = useState(false);
 
   const garments = [...customCloset, ...CURATED_CATALOG];
@@ -488,6 +508,7 @@ export default function StyleAIStudioPage() {
     setSelectedSampleId(model.id);
     setConsentConfirmed(true);
     setChainedFromRender(false);
+    setLayerBaseSnapshot(null);
     setOpenInlinePicker(null);
     setErrorMessage(null);
     void applyPrivacyMaskIfNeeded(model.imageUrl, faceBlurEnabled);
@@ -500,6 +521,9 @@ export default function StyleAIStudioPage() {
 
     setSelectedSampleId(null);
     setChainedFromRender(false);
+    setLayerBaseSnapshot(null);
+    setPhotoQualityEntry(null);
+    setFidelityEntry(null);
     setOpenInlinePicker(null);
     setErrorMessage(null);
 
@@ -739,7 +763,15 @@ export default function StyleAIStudioPage() {
   };
 
   const handleChainWithSuggestedPiece = (nextGarment?: GarmentItem) => {
-    if (!tryOnResult?.resultImageUrl) return;
+    if (!tryOnResult?.resultImageUrl || !personImage) return;
+    if (!chainedFromRender) {
+      setLayerBaseSnapshot({
+        personImage,
+        rawPersonImage,
+        selectedSampleId,
+        baseGarmentName: selectedGarment.name
+      });
+    }
     setPersonImage(tryOnResult.resultImageUrl);
     setSelectedSampleId(null);
     setChainedFromRender(true);
@@ -748,6 +780,17 @@ export default function StyleAIStudioPage() {
     }
     setActiveRender(null);
     studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  };
+
+  const handleResetLayerBase = () => {
+    if (!layerBaseSnapshot) return;
+    setPersonImage(layerBaseSnapshot.personImage);
+    setRawPersonImage(layerBaseSnapshot.rawPersonImage);
+    setSelectedSampleId(layerBaseSnapshot.selectedSampleId);
+    setChainedFromRender(false);
+    setLayerBaseSnapshot(null);
+    setActiveRender(null);
+    setErrorMessage(null);
   };
 
   const handleManualSaveToggle = () => {
@@ -826,6 +869,7 @@ export default function StyleAIStudioPage() {
     setUploadStats(null);
     setConsentConfirmed(true);
     setChainedFromRender(false);
+    setLayerBaseSnapshot(null);
     setOpenInlinePicker(null);
     setErrorMessage(null);
     const pairKey = buildPairKey(model.imageUrl, garment.imageUrl);
@@ -849,6 +893,40 @@ export default function StyleAIStudioPage() {
     }));
     studioSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "nearest" });
   };
+
+  const currentResultUrl = tryOnResult?.resultImageUrl ?? null;
+  const fidelityKey = personImage && currentResultUrl ? `${personImage}::${currentResultUrl}` : null;
+
+  useEffect(() => {
+    if (!rawPersonImage) return;
+    let cancelled = false;
+    void analyzePhotoQuality(rawPersonImage).then((report) => {
+      if (!cancelled) setPhotoQualityEntry({ src: rawPersonImage, report });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [rawPersonImage]);
+
+  useEffect(() => {
+    if (!personImage || !currentResultUrl || !fidelityKey) return;
+    let cancelled = false;
+    void computeRenderFidelityMetrics(personImage, currentResultUrl).then((metrics) => {
+      if (!cancelled) setFidelityEntry({ key: fidelityKey, metrics });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [personImage, currentResultUrl, fidelityKey]);
+
+  const photoQuality =
+    rawPersonImage && photoQualityEntry?.src === rawPersonImage
+      ? photoQualityEntry.report
+      : null;
+  const fidelityMetrics =
+    fidelityKey && fidelityEntry?.key === fidelityKey
+      ? fidelityEntry.metrics
+      : null;
 
   const toggleCompareSelection = (id: string, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -1414,11 +1492,11 @@ export default function StyleAIStudioPage() {
 
         <div className="grid grid-cols-1 gap-8 lg:grid-cols-12">
           {/* Left Column: Model/Photo + AI Stylist Agent + Compact Saved Lookbook */}
-          <div className="space-y-6 lg:col-span-4">
+          <div className="flex flex-col gap-6 lg:col-span-4">
             {/* Step 1: Person Upload, 1-Click Sample Models & Consent */}
             <section
               onMouseMove={handleCardMouseMove}
-              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+              className="order-2 lg:order-1 spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
                 <h2 className="text-sm font-semibold uppercase tracking-wider text-neutral-200">
@@ -1610,8 +1688,28 @@ export default function StyleAIStudioPage() {
                   </button>
                 </div>
 
-                {(exifStripped || incognitoMode || faceBlurEnabled) && (
+                {(exifStripped || incognitoMode || faceBlurEnabled || photoQuality) && (
                   <div className="mt-2 flex flex-wrap gap-1.5 border-t border-neutral-800/80 pt-2">
+                    {photoQuality && (
+                      <span
+                        role="status"
+                        aria-live="polite"
+                        title={photoQuality.detail}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] ${
+                          photoQuality.overall === "ready"
+                            ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-300"
+                            : "border-amber-500/35 bg-amber-500/10 text-amber-200"
+                        }`}
+                      >
+                        <span
+                          aria-hidden="true"
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            photoQuality.overall === "ready" ? "bg-emerald-400" : "bg-amber-400"
+                          }`}
+                        />
+                        {photoQuality.label}
+                      </span>
+                    )}
                     {faceBlurEnabled && (
                       <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[10px] text-emerald-300">
                         <Check className="h-2.5 w-2.5" />
@@ -1671,7 +1769,7 @@ export default function StyleAIStudioPage() {
             {/* Step 2: Agentic AI Stylist (Accordion, closed by default) */}
             <section
               onMouseMove={handleCardMouseMove}
-              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+              className="order-3 lg:order-2 spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
               <button
                 type="button"
@@ -1825,14 +1923,14 @@ export default function StyleAIStudioPage() {
             {/* Instant Verified Showcase (0ms · Real Clothsy AI Renders) */}
             <section
               onMouseMove={handleCardMouseMove}
-              className="spotlight-card rounded-2xl border border-emerald-500/25 bg-neutral-900/60 p-4 transition-colors hover:border-emerald-500/40"
+              className="order-1 lg:order-3 spotlight-card rounded-2xl border border-emerald-500/25 bg-neutral-900/60 p-4 transition-colors hover:border-emerald-500/40"
             >
               <div className="mb-3 flex items-center justify-between gap-2">
                 <div className="min-w-0">
                   <div className="flex items-center gap-1.5">
                     <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-emerald-400" />
-                    <h2 className="truncate text-xs font-semibold uppercase tracking-wider text-neutral-200">
-                      Instant Verified Showcase
+                    <h2 className="whitespace-nowrap text-xs font-semibold uppercase tracking-wider text-neutral-200">
+                      <span className="hidden sm:inline">Instant </span>Verified Showcase
                     </h2>
                   </div>
                   <p className="mt-0.5 text-[10px] text-neutral-400">
@@ -1842,7 +1940,7 @@ export default function StyleAIStudioPage() {
                 <button
                   type="button"
                   onClick={openVerifiedComparison}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-1 text-[10px] font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-500/20"
+                  className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-emerald-500/35 bg-emerald-500/10 px-2.5 py-2 text-[11px] font-semibold text-emerald-200 transition hover:border-emerald-400 hover:bg-emerald-500/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 sm:py-1 sm:text-[10px]"
                 >
                   <Columns3 className="h-3 w-3" />
                   Compare 3
@@ -2012,11 +2110,11 @@ export default function StyleAIStudioPage() {
           </div>
 
           {/* Center/Right: Garment Catalog + Try-On Canvas */}
-          <div className="space-y-6 lg:col-span-8">
+          <div className="flex flex-col gap-6 lg:col-span-8">
             {/* Garment Selector */}
             <section
               onMouseMove={handleCardMouseMove}
-              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+              className="order-2 lg:order-1 spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex items-center gap-2">
@@ -2194,7 +2292,7 @@ export default function StyleAIStudioPage() {
             <section
               ref={studioSectionRef}
               onMouseMove={handleCardMouseMove}
-              className="spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
+              className="order-1 lg:order-2 spotlight-card rounded-2xl border border-neutral-800 bg-neutral-900/60 p-5 transition-colors hover:border-neutral-700/80"
             >
               <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
                 <div>
@@ -2214,6 +2312,25 @@ export default function StyleAIStudioPage() {
                     </span>{" "}
                     + <span className="text-violet-300">{selectedGarment.name}</span>
                   </p>
+                  {chainedFromRender && layerBaseSnapshot && (
+                    <div
+                      className="mt-1.5 flex flex-wrap items-center gap-2 text-[10px]"
+                      role="status"
+                      aria-live="polite"
+                    >
+                      <span className="inline-flex items-center gap-1 rounded-full border border-fuchsia-500/35 bg-fuchsia-500/10 px-2 py-0.5 font-medium text-fuchsia-200">
+                        <Layers className="h-2.5 w-2.5" aria-hidden="true" />
+                        Layer 1 ({layerBaseSnapshot.baseGarmentName}) &rarr; Layer 2
+                      </span>
+                      <button
+                        type="button"
+                        onClick={handleResetLayerBase}
+                        className="rounded-md border border-neutral-700 bg-neutral-900 px-2.5 py-1.5 text-neutral-300 transition hover:border-violet-400 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 sm:px-2 sm:py-0.5"
+                      >
+                        Reset to Base
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2">
@@ -2422,6 +2539,7 @@ export default function StyleAIStudioPage() {
                               }
                             : null
                         }
+                        fidelityMetrics={fidelityMetrics}
                       />
                     );
                   })()}
