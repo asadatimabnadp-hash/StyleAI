@@ -3,7 +3,7 @@
 An AI personal stylist and live virtual try-on boutique built for **HackTheFashion Global'26** with Next.js 15, React 19, TypeScript, Tailwind CSS v4, and the official Clothsy AI SDK (`clothsy-ai`).
 
 - **Live Demo:** https://style-ai-beige.vercel.app/
-- **Video Demo:** https://youtu.be/4t6jV1rIBWk
+- **Video Demo:** https://youtu.be/beutnN8z4eQ
 
 ## Features
 
